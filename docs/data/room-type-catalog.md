@@ -85,6 +85,13 @@ docker exec -i hotelbooking_postgres psql -U hotelbooking_user -d hotelbooking_d
 
 Script nằm trong một transaction, liệt kê rõ mọi bảng và không dùng TRUNCATE CASCADE. Thiếu migration, sai tên database, xung đột dữ liệu hoặc sai phân bổ phòng khiến reset thất bại; không nhận trạng thái nạp một phần.
 
+Sau migration quality `202611292200`, reset vẫn chạy nếu chưa có dữ liệu nghiệp vụ
+quality. Nếu đã có review, aspect, ticket, sự kiện hoặc token khảo sát quality,
+script dừng trước khi xóa dữ liệu phòng/booking để giữ toàn vẹn các liên kết.
+Không tự xóa dữ liệu quality để tiếp tục reset. Các bộ phận, mapping aspect, luật
+cảnh báo và membership QM được giữ nguyên. Kiểm tra này có khóa bảng trong cùng
+transaction để chặn dữ liệu quality mới chen vào giữa bước kiểm tra và reset.
+
 Các migration `202611071000` và `202611071500` đã áp dụng nên được giữ nguyên để Flyway kiểm tra checksum. Bộ 14 loại trong migration lịch sử không còn là danh mục hiện hành sau reset. Test và tài liệu chỉ phục vụ bộ 14 loại đã được dọn; các cơ chế category/giường, khóa lịch sử và vô hiệu hóa vẫn phục vụ mô hình mới.
 
 ## Kiểm tra trên giao diện
