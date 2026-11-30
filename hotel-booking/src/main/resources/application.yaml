@@ -19,6 +19,9 @@ spring:
     properties:
       mail.smtp.auth: true
       mail.smtp.starttls.enable: true
+      mail.smtp.connectiontimeout: 5000
+      mail.smtp.timeout: 5000
+      mail.smtp.writetimeout: 5000
   autoconfigure:
     exclude:
       - org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration
@@ -151,3 +154,16 @@ storage:
     access-key: ${MINIO_ACCESS_KEY:local-minio}
     secret-key: ${MINIO_SECRET_KEY:local-minio-password}
     bucket: ${MINIO_BUCKET:hotel-images}
+
+
+absa:
+  base-url: ${ABSA_BASE_URL:http://localhost:8000}
+  timeout: ${ABSA_TIMEOUT:10s}
+  model-version: ${ABSA_MODEL_VERSION:visobert-absa-hotel@91153b139fdd48e90a097c8b083d9e64a6a25a3d}
+quality:
+  enabled: ${QUALITY_ENABLED:false}
+  notifications:
+    enabled: ${QUALITY_NOTIFICATIONS_ENABLED:false}
+    from: ${QUALITY_NOTIFICATIONS_FROM:${MAIL_FROM:onboarding@resend.dev}}
+  webhook:
+    secret: ${QUALITY_WEBHOOK_SECRET:}

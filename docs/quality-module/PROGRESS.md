@@ -161,5 +161,93 @@ Log tạm: `/private/tmp/quality-phase2-backend.log`,
 Đã hoàn tất schema/seed và kiểm thử Phase 2. Người dùng duyệt CHECKPOINT 2 khi
 yêu cầu tạo nhánh, commit và tiếp tục Phase 3. Báo cáo:
 [PHASE-2-SCHEMA.md](PHASE-2-SCHEMA.md): mapping ưu tiên, membership QM riêng,
-hash token, retry lease và dedup. Phase 3 được cho phép sau khi lưu Phase 0–2. Không apply migration/reset
-vào database ứng dụng; chỉ Testcontainers. Không commit/push.
+hash token, retry lease và dedup. Phase 3 được cho phép sau khi lưu Phase 0–2.
+Migration và reset trên Testcontainers. Tại thời điểm CHECKPOINT 2, thay đổi
+Phase 0–2 vẫn ở working tree.
+
+## 30/11/2026 — Phase 3
+
+Phase 0–2 được lưu tại commit `ffd28bf` trên nhánh `feat/quality-management` và
+đã đẩy lên `origin`. Backend Phase 3 dùng prefix `${api.prefix:/api/v1}/quality`,
+DTO `ApiResponse`/`PageResponse`, JWT PMS và membership QM riêng.
+Migration mới `V202611292300__quality_notification_outbox.sql` bổ sung hàng đợi
+gửi email. Script reset catalog vẫn khóa dữ liệu quality trước khi kiểm tra
+và dừng khi có review, ticket hoặc khảo sát.
+
+### Cấu hình và vận hành
+
+- `QUALITY_ENABLED=true` bật job phân tích 30 giây, refresh view hằng giờ, luật
+  tần suất hằng ngày và luật điểm giảm hằng tuần. API dùng quyền QM ngay khi
+  có membership hợp lệ. Đặt `ABSA_BASE_URL` tới service đã bật thứ tự nhãn ở
+  CHECKPOINT 1. Timeout tối đa 10 giây, có retry ngắn và circuit breaker.
+- Worker claim tối đa 32 review với `FOR UPDATE SKIP LOCKED`. Một lượt HTTP
+  gửi tối đa 8 văn bản và 800 đơn vị UTF-16, văn bản dài được chia đoạn rồi gộp
+  ứng viên theo confidence. Lần phân tích đầu lỗi để lại trạng thái `FAILED`,
+  thử lại tối đa 5 lần với khoảng chờ 30/60/120/240/480 giây. Claim có lease để
+  lần chạy khác tiếp quản khi worker dừng. API phân tích lại giữ nhãn đã sửa.
+- `LOW_RATING` tạo ticket tổng hợp ngay khi lưu review ở mức tối đa 3 sao.
+  `CRITICAL_NEGATIVE` dùng mức HIGH và SLA 24 giờ. `MULTI_NEGATIVE` thêm lý do
+  vào ticket tổng hợp đã tồn tại khi trùng review. Daily/weekly sử dụng những
+  kỳ địa phương đã kết thúc và chỉ hoạt động sau khi QM_ADMIN nhập ngưỡng
+  `count`, `days` hoặc `drop` trong màn cấu hình API.
+- `QUALITY_NOTIFICATIONS_ENABLED=true` bật gửi qua SMTP hiện có của PMS, nhận
+  từ `QUALITY_NOTIFICATIONS_FROM` hoặc `MAIL_FROM`. Outbox lưu ID ticket/người
+  nhận và gửi mã ticket sau khi kiểm tra lại quyền. Zalo OA ở dạng stub theo PLAN.
+- Người quản trị hệ thống cấp membership QM vào `qm_membership` cho tài khoản
+  nhân viên PMS đang hoạt động. QM_ADMIN cấu hình và có phạm vi toàn khách sạn,
+  QM_MANAGER thao tác nghiệp vụ toàn khách sạn, QM_DEPT_HEAD chỉ truy cập bộ
+  phận tương ứng, QM_STAFF xử lý ticket được giao. Tài khoản PMS ADMIN quản lý
+  tài khoản theo quy tắc PMS hiện có. Xem cách bootstrap tại
+  [PHASE-2-SCHEMA.md](PHASE-2-SCHEMA.md).
+
+### Hợp đồng nhập liệu và báo cáo
+
+- `POST /reviews/import` nhận trường multipart `file` (CSV UTF-8, XLS hoặc XLSX).
+  Tiêu đề cần `text` hoặc `rating`; cột tùy chọn gồm `stay_date` ISO, `source`,
+  `external_id`, `room_no`, `lang`, `guest_name`. Giới hạn 1 MiB và 1.000 bản
+  ghi. Import theo một transaction và trả số dòng đã xử lý. Tệp giống hệt
+  gửi lại được dedup theo mã nguồn hoặc hash tệp và thứ tự bản ghi.
+- Sign webhook bằng HMAC-SHA256 với `QUALITY_WEBHOOK_SECRET`. Giá trị ký là tên
+  nguồn đúng theo path, tiếp theo một byte LF và body JSON nguyên gốc. Gửi
+  header `X-Quality-Signature: sha256=<hex>`. Cần `externalId` ổn định cho
+  OTA_BOOKING, AGODA, GOOGLE hoặc FACEBOOK. Khi bỏ trống secret, endpoint từ chối
+  nhận webhook.
+- `GET/POST /public/surveys/{token}` dùng token ngẫu nhiên đã hash trong DB,
+  gắn với booking CHECKED_OUT. POST khóa token và dùng một lần trong cùng
+  transaction ghi review. API phát hành và gửi link sau checkout thuộc Phase 4.
+- `GET /reports` xem dữ liệu và `GET /reports/export` nhận `type=weekly|monthly`,
+  `format=xlsx|pdf`, `to=YYYY-MM-DD` tùy chọn. Tuần là 7 ngày kết thúc tại
+  `to`; tháng tính từ đầu tháng tới `to`. PDF nhúng phông Noto Sans theo OFL
+  từ [commit đã ghim](https://github.com/notofonts/noto-fonts/tree/ffebf8c1ee449e544955a7e813c54f9b73848eac/hinted/ttf/NotoSans).
+- Backend che tên biết từ booking hoặc trường `guestName` (tùy chọn, chỉ dùng
+  để che), email, số điện thoại và các mẫu tên phổ biến. `text_raw` để NULL.
+  Mẫu nhận diện có thể bỏ sót tên tự do thiếu ngữ cảnh, vì vậy nguồn dữ liệu
+  có tên khách nên truyền tên qua metadata hoặc che trực tiếp trước khi gửi.
+
+### Kiểm thử
+
+| Hạng mục | Kết quả |
+| --- | --- |
+| Backend `clean verify` | BUILD SUCCESS, 1.178/1.178 test, gồm cả ba luồng Playwright đặt phòng, gán phòng và đánh giá. Đóng gói Spring Boot và Spotless pass. |
+| Quality với PostgreSQL Testcontainers và WireMock | 29/29 test, gồm migration/reset, RBAC, lỗi và retry ABSA, restart claim, sửa nhãn, email outbox, webhook, import, khảo sát một lần và đọc lại PDF/XLSX |
+| JaCoCo package `quality` | 90,39% line coverage (1.345/1.488), vượt ngưỡng 70% |
+| Frontend | 533/533 test, format check, lint và build pass |
+| ABSA offline với snapshot đã ghim | 41/41 test, coverage Python 98% |
+| Hai API overview + trend với 50.000 review và 150.000 nhãn mẫu | 203,42 ms tổng qua MockMvc, sau khi refresh materialized view |
+
+Chạy smoke test FastAPI offline với hai câu mẫu. `/health` và `/v1/analyze`
+trả cùng model revision, dự đoán vệ sinh phòng tiêu cực cho câu đã biết.
+Lượt đầu của bộ test Java phát hiện lỗi ký tự có dấu trong PDF. Sau khi sửa
+kiểm tra glyph, test đọc nội dung từ file PDF đã pass.
+
+Script Playwright gán phòng đợi phản hồi tạo phương án trước bước đổi lịch,
+để kiểm tra phương án hết hiệu lực trên đúng phiên bản vừa tạo. Fixture kiểm
+tra giới hạn batch dùng thời điểm đến hạn trong quá khứ để ổn định khi đồng hồ
+PostgreSQL container và JVM lệch nhau ở thời điểm insert.
+
+Lượt bàn giao chạy bằng Maven `clean verify` với các cờ
+`-Dbooking.policy.e2e=true -Dassignment.e2e=true -Dreview.e2e=true`, mất 6 phút
+34 giây. Log tại `/private/tmp/quality-phase3-delivery-verify.log`, báo cáo
+coverage tại `hotel-booking/target/site/jacoco/index.html`. Toàn bộ migration
+trong bộ test chạy trên cơ sở dữ liệu tạm. Kiểm thử SMTP dùng mock, còn kiểm
+thử tải đo API qua MockMvc trên dữ liệu mẫu.

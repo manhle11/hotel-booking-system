@@ -40,6 +40,9 @@ public class SecurityConfig {
 
     private static final String[] SWAGGER_WHITELIST = {"/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html"};
 
+    @Value("${api.prefix:/api/v1}")
+    private String apiPrefix = "/api/v1";
+
     @Bean
     @SuppressWarnings("java:S4502")
     public SecurityFilterChain securityFilterChain(
@@ -72,6 +75,13 @@ public class SecurityConfig {
                         .hasRole("ADMIN")
                         .requestMatchers("/api/v1/users/me")
                         .authenticated()
+                        .requestMatchers(HttpMethod.GET, apiPrefix + "/quality/public/surveys/*")
+                        .permitAll()
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                apiPrefix + "/quality/public/surveys/*",
+                                apiPrefix + "/quality/webhooks/*")
+                        .permitAll()
                         .requestMatchers(
                                 HttpMethod.GET,
                                 "/api/v1/room-types/**",

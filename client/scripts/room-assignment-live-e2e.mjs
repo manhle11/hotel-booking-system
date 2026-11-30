@@ -134,11 +134,20 @@ try {
     assert.equal(response.status(), 200);
     return (await response.json()).data;
   }
+  async function suggest() {
+    const [response] = await Promise.all([
+      page.waitForResponse(
+        (r) => new URL(r.url()).pathname === `${api}/plans` && r.request().method() === 'POST',
+      ),
+      page.getByRole('button', { name: 'Gợi ý xếp phòng', exact: true }).click(),
+    ]);
+    assert.equal(response.status(), 200, 'Suggest returns a plan');
+  }
   await session(fixture.staffToken, 'RECEPTIONIST');
   phase = 'suggest draft';
   console.log('Assignment E2E: authenticated calendar loaded.');
   assert.equal((await calendar()).bookings.filter((b) => !b.roomId).length, 2);
-  await page.getByRole('button', { name: 'Gợi ý xếp phòng', exact: true }).click();
+  await suggest();
   await page.getByText('Phương án đề xuất', { exact: true }).waitFor();
   assert.equal(
     (await calendar()).bookings.filter((b) => !b.roomId).length,
@@ -168,7 +177,7 @@ try {
     .getByText('Lịch đã cập nhật hoặc gợi ý hết hạn. Vui lòng lấy gợi ý mới.', { exact: true })
     .waitFor();
   assert(await page.getByRole('button', { name: 'Áp dụng phương án', exact: true }).isDisabled());
-  await page.getByRole('button', { name: 'Gợi ý xếp phòng', exact: true }).click();
+  await suggest();
   phase = 'apply fresh draft';
   const applyButton = page.getByRole('button', { name: 'Áp dụng phương án', exact: true });
   await applyButton.waitFor();

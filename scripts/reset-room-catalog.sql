@@ -45,6 +45,9 @@ BEGIN
             RAISE EXCEPTION 'Room demo reset blocked: quality reviews, tickets or surveys exist; preserve quality data before replacing the catalog';
         END IF;
         quality_tables := 'qm_survey_token, qm_ticket_event, qm_ticket, qm_review_aspect, qm_review, ';
+        IF to_regclass('public.qm_notification_outbox') IS NOT NULL THEN
+            quality_tables := 'qm_notification_outbox, ' || quality_tables;
+        END IF;
     END IF;
     EXECUTE 'TRUNCATE TABLE ' || quality_tables || '
     room_assignment_refresh_queue, room_assignment_history, room_assignment_plans, room_allocations,

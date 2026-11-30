@@ -48,7 +48,7 @@ class QualityModuleMigrationTest {
     @BeforeEach
     void resetQualityData() {
         jdbc.execute(
-                "TRUNCATE qm_survey_token, qm_ticket_event, qm_ticket, qm_review_aspect, qm_review, qm_membership");
+                "TRUNCATE qm_notification_outbox, qm_survey_token, qm_ticket_event, qm_ticket, qm_review_aspect, qm_review, qm_membership");
         jdbc.execute("REFRESH MATERIALIZED VIEW mv_qm_aspect_daily");
     }
 
@@ -63,7 +63,8 @@ class QualityModuleMigrationTest {
                 "qm_alert_rule",
                 "qm_ticket",
                 "qm_ticket_event",
-                "qm_survey_token");
+                "qm_survey_token",
+                "qm_notification_outbox");
         assertThat(jdbc.queryForList(
                         "SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename LIKE 'qm_%'",
                         String.class))
@@ -139,7 +140,7 @@ class QualityModuleMigrationTest {
         var before = snapshots(old, tables);
         var checksums = old.queryForList("SELECT version, checksum FROM flyway_schema_history ORDER BY installed_rank");
         var migration = flyway(url, null);
-        assertThat(migration.migrate().migrationsExecuted).isEqualTo(2);
+        assertThat(migration.migrate().migrationsExecuted).isEqualTo(3);
         assertThat(snapshots(old, tables)).isEqualTo(before);
         assertThat(old.queryForList(
                         "SELECT version, checksum FROM flyway_schema_history WHERE version <= ? ORDER BY installed_rank",

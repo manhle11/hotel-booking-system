@@ -1,0 +1,733 @@
+package com.hanbay.hotel.quality;
+
+import static com.github.tomakehurst.wiremock.client.WireMock.containing;
+import static com.github.tomakehurst.wiremock.client.WireMock.matchingJsonPath;
+import static com.github.tomakehurst.wiremock.client.WireMock.notMatching;
+import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
+import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.serviceUnavailable;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
+import static com.hanbay.hotel.quality.domain.QualityModels.RuleType.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.*;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+import com.github.tomakehurst.wiremock.WireMockServer;
+import com.hanbay.hotel.quality.notify.NotificationService;
+import com.hanbay.hotel.quality.rules.PeriodicQualityRules;
+import com.hanbay.hotel.quality.service.QualityAggregation;
+import com.hanbay.hotel.quality.worker.AnalysisTransactions;
+import com.hanbay.hotel.quality.worker.AnalysisWorker;
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.HexFormat;
+import java.util.Map;
+import java.util.UUID;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.text.PDFTextStripper;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mail.SimpleMailMessage;
+import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+import tools.jackson.databind.ObjectMapper;
+
+@Testcontainers(disabledWithoutDocker = true)
+@AutoConfigureMockMvc
+@SpringBootTest(
+        properties = {
+            "booking.expiration.cron=-", "quality.enabled=true", "quality.worker.cron=-",
+            "quality.aggregation.cron=-", "quality.rules.frequency-cron=-", "quality.rules.score-drop-cron=-",
+            "quality.notifications.enabled=true", "quality.notifications.cron=-",
+                    "quality.webhook.secret=test-webhook-secret",
+            "debug=false", "logging.level.root=WARN", "logging.level.org.springframework=WARN"
+        })
+class QualityBackendIntegrationTest {
+    private static final String API = "/api/v1/quality";
+    private static final String ANALYZE = "/v1/analyze";
+    private static final String MODEL = "visobert-absa-hotel@91153b139fdd48e90a097c8b083d9e64a6a25a3d";
+    private static final String CLEAN = "ROOMS#CLEANLINESS";
+    private static final String SERVICE = "SERVICE#GENERAL";
+    private static final String FREQUENCY_ID = "91000000-0000-4000-8000-000000000004";
+    private static final String DROP_ID = "91000000-0000-4000-8000-000000000005";
+
+    @Container
+    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("pgvector/pgvector:pg17");
+
+    private static final WireMockServer ABSA = new WireMockServer(0);
+
+    @DynamicPropertySource
+    static void properties(DynamicPropertyRegistry registry) {
+        if (!ABSA.isRunning()) ABSA.start();
+        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
+        registry.add("spring.datasource.username", POSTGRES::getUsername);
+        registry.add("spring.datasource.password", POSTGRES::getPassword);
+        registry.add("spring.jpa.hibernate.ddl-auto", () -> "validate");
+        registry.add("absa.base-url", ABSA::baseUrl);
+    }
+
+    @AfterAll
+    static void stopWireMock() {
+        if (ABSA.isRunning()) ABSA.stop();
+    }
+
+    @Autowired
+    MockMvc mvc;
+
+    @Autowired
+    ObjectMapper json;
+
+    @Autowired
+    JdbcTemplate jdbc;
+
+    @Autowired
+    AnalysisWorker worker;
+
+    @Autowired
+    AnalysisTransactions transactions;
+
+    @Autowired
+    PeriodicQualityRules periodic;
+
+    @Autowired
+    QualityAggregation aggregation;
+
+    @Autowired
+    NotificationService notifications;
+
+    @MockitoBean
+    JavaMailSender mail;
+
+    private UUID manager;
+    private UUID admin;
+    private UUID head;
+    private UUID staff;
+    private UUID unrelated;
+    private UUID housekeeping;
+    private UUID frontOffice;
+
+    @BeforeEach
+    void setup() {
+        ABSA.resetAll();
+        jdbc.execute(
+                "TRUNCATE qm_notification_outbox,qm_ticket_event,qm_ticket,qm_survey_token,qm_review_aspect,qm_review,qm_membership");
+        jdbc.update("UPDATE qm_alert_rule SET enabled=false,params='{}' WHERE code IN ('FREQUENCY','SCORE_DROP')");
+        jdbc.update("DELETE FROM qm_alert_rule WHERE code='TEST_FREQ'");
+        aggregation.refresh();
+        housekeeping = department("HOUSEKEEPING");
+        frontOffice = department("FRONT_DESK");
+        manager = account("MANAGER", "QM_MANAGER", null);
+        admin = account("MANAGER", "QM_ADMIN", null);
+        head = account("HOUSEKEEPER", "QM_DEPT_HEAD", housekeeping);
+        staff = account("HOUSEKEEPER", "QM_STAFF", housekeeping);
+        unrelated = account("RECEPTIONIST", "QM_DEPT_HEAD", frontOffice);
+    }
+
+    @Test
+    void cleanTextGoesToAbsaAndCreatesScopedDeduplicatedTickets() throws Exception {
+        stub(aspects(CLEAN, SERVICE));
+        UUID id = createReview(2, "Phòng bẩn. Nguyễn Văn An, an@example.test, 0901 234 567");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM qm_ticket WHERE review_id=?", Integer.class, id))
+                .isOne();
+        assertThat(jdbc.queryForObject("SELECT text_raw FROM qm_review WHERE id=?", String.class, id))
+                .isNull();
+        worker.runOnce();
+        ABSA.verify(1, postRequestedFor(urlEqualTo(ANALYZE)).withRequestBody(notMatching("(?s).*an@example.*")));
+        assertThat(jdbc.queryForObject("SELECT text_clean FROM qm_review WHERE id=?", String.class, id))
+                .contains("Phòng bẩn", "[TÊN KHÁCH]", "[EMAIL]", "[SỐ ĐIỆN THOẠI]")
+                .doesNotContain("Nguyễn", "0901", "example.test");
+        UUID reviewAspect = jdbc.queryForObject(
+                "SELECT id FROM qm_review_aspect WHERE review_id=? AND aspect_code=?", UUID.class, id, CLEAN);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM qm_ticket WHERE review_id=?", Integer.class, id))
+                .isEqualTo(3);
+        assertThat(jdbc.queryForObject(
+                        "SELECT sla_due_at-created_at=interval '24 hours' AND severity='HIGH' FROM qm_ticket WHERE review_id=? AND aspect_code=?",
+                        Boolean.class,
+                        id,
+                        CLEAN))
+                .isTrue();
+
+        mvc.perform(get(API + "/reviews/" + id).with(user(head.toString()).roles("HOUSEKEEPER")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.review.status").value("ANALYZED"))
+                .andExpect(jsonPath("$.data.aspects.length()").value(1))
+                .andExpect(jsonPath("$.data.aspects[0].code").value(CLEAN))
+                .andExpect(jsonPath("$.data.tickets.length()").value(1));
+        mvc.perform(get(API + "/reviews/" + id).with(user(staff.toString()).roles("HOUSEKEEPER")))
+                .andExpect(status().isForbidden());
+        mvc.perform(get(API + "/reviews")
+                        .with(user(head.toString()).roles("HOUSEKEEPER"))
+                        .param("department", frontOffice.toString()))
+                .andExpect(status().isForbidden());
+
+        mvc.perform(get(API + "/reviews")
+                        .with(manager())
+                        .param("source", "MANUAL")
+                        .param("rating", "2")
+                        .param("sentiment", "NEGATIVE")
+                        .param("aspect", CLEAN)
+                        .param("q", "bẩn"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(1));
+        mvc.perform(get(API + "/overview")).andExpect(status().isUnauthorized());
+        mvc.perform(get(API + "/overview").with(manager()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.score").value(-1.0))
+                .andExpect(jsonPath("$.data.negativePercent").value(100.0));
+        mvc.perform(get(API + "/aspects/scores").param("groupBy", "week").with(manager()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(2));
+        mvc.perform(get(API + "/aspects/{code}", CLEAN).with(manager()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.reviews[0].id").value(id.toString()));
+        mvc.perform(get(API + "/rooms/scores").with(manager())).andExpect(status().isOk());
+        mvc.perform(get(API + "/aspects/{code}", CLEAN)
+                        .with(user(unrelated.toString()).roles("RECEPTIONIST")))
+                .andExpect(status().isForbidden());
+
+        mvc.perform(patch(API + "/review-aspects/" + reviewAspect)
+                        .with(user(unrelated.toString()).roles("RECEPTIONIST"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"sentiment\":\"POSITIVE\"}"))
+                .andExpect(status().isForbidden());
+        mvc.perform(patch(API + "/review-aspects/" + reviewAspect)
+                        .with(user(head.toString()).roles("HOUSEKEEPER"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"sentiment\":\"POSITIVE\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.correctedSentiment").value("POSITIVE"));
+        mvc.perform(post(API + "/reviews/" + id + "/reanalyze").with(manager())).andExpect(status().isOk());
+        worker.runOnce();
+        assertThat(jdbc.queryForObject(
+                        "SELECT corrected_sentiment FROM qm_review_aspect WHERE id=?", String.class, reviewAspect))
+                .isEqualTo("POSITIVE");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM qm_ticket WHERE review_id=?", Integer.class, id))
+                .isEqualTo(3);
+        assertThat(jdbc.queryForObject("SELECT pos FROM mv_qm_aspect_daily WHERE aspect_code=?", Long.class, CLEAN))
+                .isEqualTo(1L);
+
+        notifications.dispatch();
+        verify(mail, atLeastOnce()).send(any(SimpleMailMessage.class));
+        assertThat(jdbc.queryForObject(
+                        "SELECT count(*) FROM qm_notification_outbox WHERE status='PENDING'", Integer.class))
+                .isZero();
+    }
+
+    @Test
+    void assignedStaffCanCommentAndResolveButCannotReassignOrClose() throws Exception {
+        UUID id = uuid(mvc.perform(json(
+                        post(API + "/tickets").with(manager()),
+                        Map.of(
+                                "title",
+                                "Kiểm tra phòng",
+                                "departmentId",
+                                housekeeping,
+                                "assigneeId",
+                                staff,
+                                "severity",
+                                "MEDIUM",
+                                "slaHours",
+                                12)))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsByteArray());
+        mvc.perform(get(API + "/tickets").with(user(staff.toString()).roles("HOUSEKEEPER")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(1));
+        mvc.perform(get(API + "/tickets/" + id).with(user(unrelated.toString()).roles("RECEPTIONIST")))
+                .andExpect(status().isNotFound());
+        mvc.perform(json(
+                        patch(API + "/tickets/" + id)
+                                .with(user(staff.toString()).roles("HOUSEKEEPER")),
+                        Map.of("version", 0, "clearAssignee", true)))
+                .andExpect(status().isForbidden());
+        mvc.perform(json(
+                        patch(API + "/tickets/" + id)
+                                .with(user(staff.toString()).roles("HOUSEKEEPER")),
+                        Map.of("version", 0, "status", "IN_PROGRESS")))
+                .andExpect(status().isOk());
+        mvc.perform(json(patch(API + "/tickets/" + id).with(manager()), Map.of("version", 0, "status", "RESOLVED")))
+                .andExpect(status().isConflict());
+        mvc.perform(json(patch(API + "/tickets/" + id).with(manager()), Map.of("version", 1, "status", "RESOLVED")))
+                .andExpect(status().isBadRequest());
+        mvc.perform(json(
+                        post(API + "/tickets/" + id + "/comments")
+                                .with(user(staff.toString()).roles("HOUSEKEEPER")),
+                        Map.of("text", "Đã kiểm tra. an@example.test")))
+                .andExpect(status().isOk())
+                .andExpect(content()
+                        .string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("an@example.test"))));
+        mvc.perform(json(
+                        patch(API + "/tickets/" + id)
+                                .with(user(staff.toString()).roles("HOUSEKEEPER")),
+                        Map.of(
+                                "version",
+                                1,
+                                "status",
+                                "RESOLVED",
+                                "rootCause",
+                                "Kiểm tra thiếu",
+                                "actionTaken",
+                                "Vệ sinh lại")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("RESOLVED"));
+        mvc.perform(json(
+                        patch(API + "/tickets/" + id)
+                                .with(user(staff.toString()).roles("HOUSEKEEPER")),
+                        Map.of("version", 2, "status", "CLOSED")))
+                .andExpect(status().isBadRequest());
+        mvc.perform(json(patch(API + "/tickets/" + id).with(manager()), Map.of("version", 2, "status", "CLOSED")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("CLOSED"));
+        mvc.perform(get(API + "/tickets/" + id).with(manager()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.events.length()").value(5));
+    }
+
+    @Test
+    void retryRecoversAndClaimsAreCappedAndExclusive() throws Exception {
+        ABSA.stubFor(
+                com.github.tomakehurst.wiremock.client.WireMock.post(ANALYZE).willReturn(serviceUnavailable()));
+        UUID id = createReview(2, "Phòng lạnh");
+        worker.runOnce();
+        ABSA.verify(2, postRequestedFor(urlEqualTo(ANALYZE)));
+        assertThat(jdbc.queryForObject("SELECT retry_count FROM qm_review WHERE id=?", Integer.class, id))
+                .isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT next_attempt_at>now() FROM qm_review WHERE id=?", Boolean.class, id))
+                .isTrue();
+        assertThat(jdbc.queryForObject("SELECT status FROM qm_review WHERE id=?", String.class, id))
+                .isEqualTo("FAILED");
+        assertThat(transactions.claim()).isEmpty();
+
+        ABSA.resetAll();
+        stub(aspects(CLEAN));
+        due(id);
+        worker.runOnce();
+        assertThat(jdbc.queryForObject("SELECT status FROM qm_review WHERE id=?", String.class, id))
+                .isEqualTo("ANALYZED");
+        UUID terminal = createReview(4, "Phòng mát");
+        for (int i = 0; i <= 5; i++) {
+            due(terminal);
+            var job = transactions.claim().get(0);
+            assertThat(job.retryCount()).isEqualTo(i);
+            assertThat(transactions.claim()).isEmpty();
+            transactions.fail(job, "ABSA_UNAVAILABLE");
+        }
+        assertThat(jdbc.queryForObject(
+                        "SELECT next_attempt_at IS NULL AND status='FAILED' AND retry_count=5 FROM qm_review WHERE id=?",
+                        Boolean.class,
+                        terminal))
+                .isTrue();
+        assertThat(transactions.claim()).isEmpty();
+        jdbc.update(
+                """
+                INSERT INTO qm_review(source,text_clean,next_attempt_at)
+                SELECT 'CSV','Phòng yên tĩnh',now()-interval '1 minute' FROM generate_series(1,40)
+                """);
+        var first = transactions.claim();
+        assertThat(first).hasSize(32);
+        assertThat(transactions.claim())
+                .hasSize(8)
+                .extracting(AnalysisTransactions.Job::id)
+                .doesNotContainAnyElementsOf(
+                        first.stream().map(AnalysisTransactions.Job::id).toList());
+        var expired = first.get(0);
+        jdbc.update("UPDATE qm_review SET claimed_until=now()-interval '1 second' WHERE id=?", expired.id());
+        assertThat(transactions.claim()).singleElement().satisfies(claim -> {
+            assertThat(claim.id()).isEqualTo(expired.id());
+            assertThat(claim.claim()).isNotEqualTo(expired.claim());
+        });
+        assertThat(transactions.renew(expired)).isFalse();
+    }
+
+    @Test
+    void supportsBatchAndLongTextWithoutDroppingTail() throws Exception {
+        UUID first = createReview(5, "Phòng sạch");
+        UUID second = createReview(5, "Đồ ăn ngon");
+        String repeated = "phòng yên tĩnh ".repeat(70) + "đoạn cuối";
+        UUID longReview = createReview(5, repeated);
+        UUID starsOnly = createReview(3, "");
+        ABSA.stubFor(com.github.tomakehurst.wiremock.client.WireMock.post(ANALYZE)
+                .willReturn(okJson(response(aspects(CLEAN)))));
+        ABSA.stubFor(com.github.tomakehurst.wiremock.client.WireMock.post(ANALYZE)
+                .withRequestBody(matchingJsonPath("$.texts[1]"))
+                .willReturn(okJson(response(aspects(CLEAN) + "," + aspects(SERVICE)))));
+        worker.runOnce();
+        ABSA.verify(1, postRequestedFor(urlEqualTo(ANALYZE)).withRequestBody(matchingJsonPath("$.texts[1]")));
+        ABSA.verify(1, postRequestedFor(urlEqualTo(ANALYZE)).withRequestBody(containing("đoạn cuối")));
+        assertThat(jdbc.queryForObject(
+                        "SELECT count(*) FROM qm_review WHERE id IN (?,?,?,?) AND status='ANALYZED'",
+                        Integer.class,
+                        first,
+                        second,
+                        longReview,
+                        starsOnly))
+                .isEqualTo(4);
+        assertThat(jdbc.queryForObject(
+                        "SELECT count(*) FROM qm_review_aspect WHERE review_id=?", Integer.class, longReview))
+                .isOne();
+    }
+
+    @Test
+    void acceptsSignedWebhooksAndImportsFilesAtomically() throws Exception {
+        String body = "{\"externalId\":\"review-123\",\"rating\":5,\"text\":\"Phòng sạch\"}";
+        mvc.perform(post(API + "/webhooks/GOOGLE")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isForbidden());
+        String signature = sign("GOOGLE", body);
+        for (int i = 0; i < 2; i++) {
+            mvc.perform(post(API + "/webhooks/GOOGLE")
+                            .header("X-Quality-Signature", signature)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(body))
+                    .andExpect(status().isOk());
+        }
+        mvc.perform(post(API + "/webhooks/AGODA")
+                        .header("X-Quality-Signature", signature)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isForbidden());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM qm_review WHERE source='GOOGLE'", Integer.class))
+                .isOne();
+        for (int i = 0; i < 2; i++) {
+            mvc.perform(multipart(API + "/reviews/import")
+                            .file(csv("\uFEFFtext,rating,stay_date\n\"Sạch, thoáng\",4,2026-11-01\n"))
+                            .with(manager()))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.processed").value(1));
+        }
+        mvc.perform(multipart(API + "/reviews/import")
+                        .file(csv("text,rating\nTốt,5\nSai,9\n"))
+                        .with(manager()))
+                .andExpect(status().isBadRequest());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM qm_review WHERE source='CSV'", Integer.class))
+                .isOne();
+        try (var workbook = new XSSFWorkbook();
+                var out = new ByteArrayOutputStream()) {
+            var sheet = workbook.createSheet();
+            sheet.createRow(0).createCell(0).setCellValue("text");
+            sheet.createRow(1).createCell(0).setCellValue("Phòng đẹp");
+            workbook.write(out);
+            mvc.perform(multipart(API + "/reviews/import")
+                            .file(new MockMultipartFile(
+                                    "file", "data.xlsx", "application/octet-stream", out.toByteArray()))
+                            .with(manager()))
+                    .andExpect(status().isOk());
+        }
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM qm_review WHERE source='CSV'", Integer.class))
+                .isEqualTo(2);
+    }
+
+    @Test
+    void consumesSurveyOnceWithoutExposingTokenOrGuestData() throws Exception {
+        String token = "a".repeat(43);
+        String hash = HexFormat.of()
+                .formatHex(MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.UTF_8)));
+        UUID guest = jdbc.queryForObject("INSERT INTO users(full_name) VALUES ('Mary Anne') RETURNING id", UUID.class);
+        UUID booking = jdbc.queryForObject(
+                """
+                INSERT INTO bookings(booking_code,booked_by,room_type_id,check_in_date,check_out_date,status,total_amount,created_at)
+                VALUES (?, ?,(SELECT id FROM room_types LIMIT 1),current_date-2,current_date-1,'CHECKED_OUT',0,now()) RETURNING id
+                """,
+                UUID.class,
+                "BK-" + UUID.randomUUID(),
+                guest);
+        jdbc.update(
+                "INSERT INTO qm_survey_token(token_hash,booking_id,expires_at,created_at) VALUES (?,?,now()+interval '1 hour',now()-interval '1 hour')",
+                hash,
+                booking);
+
+        mvc.perform(get(API + "/public/surveys/" + token))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.data.available").value(true));
+        mvc.perform(json(
+                        post(API + "/public/surveys/" + token),
+                        Map.of("rating", 2, "text", "mary anne. Phòng thiếu khăn")))
+                .andExpect(status().isOk());
+        mvc.perform(json(post(API + "/public/surveys/" + token), Map.of("rating", 3)))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.path").value(API + "/public/surveys/{token}"));
+        assertThat(jdbc.queryForObject(
+                        "SELECT text_clean FROM qm_review WHERE source='SURVEY' AND booking_id=?",
+                        String.class,
+                        booking))
+                .contains("[TÊN KHÁCH]", "Phòng thiếu khăn")
+                .doesNotContain("mary anne");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM qm_review WHERE source='SURVEY'", Integer.class))
+                .isOne();
+    }
+
+    @Test
+    void enablesPeriodicRulesAndExportsVietnameseReports() throws Exception {
+        ABSA.stubFor(getRequested("/health"));
+        UUID id = createReview(5, "Phòng bẩn");
+        stub(aspects(CLEAN));
+        worker.runOnce();
+        jdbc.update("UPDATE qm_review SET created_at=created_at-interval '2 days' WHERE id=?", id);
+        jdbc.update(
+                """
+                INSERT INTO qm_review(id,source,text_clean,status,analyzed_at,created_at,next_attempt_at)
+                VALUES (?,'CSV','Rất sạch','ANALYZED',now(),now()-interval '6 days',NULL)
+                """,
+                UUID.fromString("ab000000-0000-4000-8000-000000000001"));
+        jdbc.update(
+                """
+                INSERT INTO qm_review_aspect(review_id,aspect_code,sentiment,confidence,model_version)
+                VALUES ('ab000000-0000-4000-8000-000000000001',?,'POSITIVE',0.9,?)
+                """,
+                CLEAN,
+                MODEL);
+        aggregation.refresh();
+        mvc.perform(get(API + "/settings/aspects").with(manager())).andExpect(status().isForbidden());
+        mvc.perform(get(API + "/settings/aspects").with(admin()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(34));
+        mvc.perform(json(
+                        put(API + "/settings/aspects").with(admin()),
+                        java.util.List.of(Map.of(
+                                "code",
+                                CLEAN,
+                                "label",
+                                "Vệ sinh – Phòng",
+                                "departmentId",
+                                housekeeping,
+                                "critical",
+                                true,
+                                "active",
+                                true))))
+                .andExpect(status().isOk());
+        mvc.perform(get(API + "/settings/alert-rules").with(admin())).andExpect(status().isOk());
+        rule(FREQUENCY_ID, "FREQUENCY", Map.of("count", 1, "days", 4));
+        rule(DROP_ID, "SCORE_DROP", Map.of("drop", 0.5, "days", 4));
+        mvc.perform(json(
+                        post(API + "/settings/alert-rules").with(admin()),
+                        Map.of(
+                                "code",
+                                "TEST_FREQ",
+                                "name",
+                                "Thử ngưỡng",
+                                "type",
+                                "FREQUENCY",
+                                "params",
+                                Map.of(),
+                                "severity",
+                                "LOW",
+                                "enabled",
+                                false)))
+                .andExpect(status().isOk());
+        assertThat(periodic.evaluate(FREQUENCY)).isOne();
+        assertThat(periodic.evaluate(FREQUENCY)).isOne();
+        assertThat(periodic.evaluate(SCORE_DROP)).isOne();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM qm_ticket WHERE review_id IS NULL", Integer.class))
+                .isEqualTo(2);
+        mvc.perform(get(API + "/settings/health").with(admin()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.available").value(true));
+        mvc.perform(get(API + "/reports").with(manager()).param("type", "monthly"))
+                .andExpect(status().isOk());
+        byte[] pdf = mvc.perform(
+                        get(API + "/reports/export").param("format", "pdf").with(manager()))
+                .andExpect(status().isOk())
+                .andExpect(content().contentType(MediaType.APPLICATION_PDF))
+                .andReturn()
+                .getResponse()
+                .getContentAsByteArray();
+        try (var document = Loader.loadPDF(pdf)) {
+            assertThat(new PDFTextStripper().getText(document)).contains("Báo cáo chất lượng tuần", "Vệ sinh – Phòng");
+        }
+        byte[] xlsx = mvc.perform(
+                        get(API + "/reports/export").param("format", "xlsx").with(manager()))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsByteArray();
+        try (var workbook = new XSSFWorkbook(new java.io.ByteArrayInputStream(xlsx))) {
+            assertThat(workbook.getSheet("Tổng quan").getRow(0).getCell(0).getStringCellValue())
+                    .contains("Báo cáo chất lượng");
+        }
+    }
+
+    @Test
+    void loadsOverviewAndTrendForFiftyThousandReviews() throws Exception {
+        jdbc.update(
+                """
+                INSERT INTO qm_review(source,text_clean,status,analyzed_at,next_attempt_at,created_at)
+                SELECT 'CSV','Phòng yên tĩnh','ANALYZED',now(),NULL,now()-((n % 30) * interval '1 day')
+                FROM generate_series(1,50000) n
+                """);
+        jdbc.update(
+                """
+                INSERT INTO qm_review_aspect(review_id,aspect_code,sentiment,confidence,model_version)
+                SELECT r.id,a.code,'POSITIVE',0.9,? FROM qm_review r
+                CROSS JOIN (SELECT code FROM qm_aspect_catalog ORDER BY model_index LIMIT 3) a
+                """,
+                MODEL);
+        aggregation.refresh();
+        long started = System.nanoTime();
+        mvc.perform(get(API + "/overview").with(manager()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.reviews").value(50000))
+                .andExpect(jsonPath("$.data.score").value(1.0));
+        mvc.perform(get(API + "/aspects/scores").with(manager()).param("groupBy", "week"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].score").value(1.0));
+        double elapsedMs = (System.nanoTime() - started) / 1_000_000.0;
+        System.out.printf(java.util.Locale.ROOT, "quality_overview_and_trend_50k_ms=%.2f%n", elapsedMs);
+    }
+
+    @Test
+    void rejectsInvalidInputAndAccountAdministrators() throws Exception {
+        UUID accountAdmin = account("ADMIN", "QM_ADMIN", null);
+        mvc.perform(get(API + "/settings/aspects")
+                        .with(user(accountAdmin.toString()).roles("ADMIN")))
+                .andExpect(status().isForbidden());
+        mvc.perform(get(API + "/reviews").with(manager()).param("page", "invalid"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get(API + "/reviews").with(manager()).param("page", "2147483647"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(json(
+                        put(API + "/settings/aspects").with(admin()),
+                        java.util.List.of(Map.of(
+                                "label", "Tên mới", "departmentId", housekeeping, "critical", false, "active", true))))
+                .andExpect(status().isBadRequest());
+        mvc.perform(json(
+                        put(API + "/settings/alert-rules/91000000-0000-4000-8000-000000000001")
+                                .with(admin()),
+                        Map.of(
+                                "code",
+                                "LOW_RATING",
+                                "name",
+                                "Điểm thấp",
+                                "type",
+                                "LOW_RATING",
+                                "params",
+                                Map.of(),
+                                "severity",
+                                "LOW",
+                                "enabled",
+                                false)))
+                .andExpect(status().isBadRequest());
+        mvc.perform(json(
+                        post(API + "/reviews").with(manager()),
+                        Map.of("text", "robin. chỗ đỗ xe rộng. robin@example.test", "guestName", "Robin", "rating", 5)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.text").value("[TÊN KHÁCH]. chỗ đỗ xe rộng. [EMAIL]"));
+    }
+
+    private com.github.tomakehurst.wiremock.client.MappingBuilder getRequested(String path) {
+        return com.github.tomakehurst.wiremock.client.WireMock.get(path)
+                .willReturn(okJson("{\"status\":\"ready\",\"model_version\":\"" + MODEL + "\"}"));
+    }
+
+    private void rule(String id, String code, Map<String, Object> params) throws Exception {
+        mvc.perform(json(
+                        put(API + "/settings/alert-rules/" + id).with(admin()),
+                        Map.of(
+                                "code",
+                                code,
+                                "name",
+                                "Cảnh báo theo kỳ",
+                                "type",
+                                code,
+                                "params",
+                                params,
+                                "severity",
+                                "HIGH",
+                                "enabled",
+                                true)))
+                .andExpect(status().isOk());
+    }
+
+    private void due(UUID id) {
+        jdbc.update("UPDATE qm_review SET next_attempt_at=now()-interval '1 second' WHERE id=?", id);
+    }
+
+    private static MockMultipartFile csv(String content) {
+        return new MockMultipartFile("file", "reviews.csv", "text/csv", content.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static String sign(String source, String body) throws Exception {
+        var mac = Mac.getInstance("HmacSHA256");
+        mac.init(new SecretKeySpec("test-webhook-secret".getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+        return "sha256="
+                + HexFormat.of().formatHex(mac.doFinal((source + "\n" + body).getBytes(StandardCharsets.UTF_8)));
+    }
+
+    private void stub(String result) {
+        ABSA.stubFor(
+                com.github.tomakehurst.wiremock.client.WireMock.post(ANALYZE).willReturn(okJson(response(result))));
+    }
+
+    private static String response(String results) {
+        return "{\"model_version\":\"" + MODEL + "\",\"results\":[" + results + "]}";
+    }
+
+    private static String aspects(String... codes) {
+        return "{\"aspects\":["
+                + java.util.Arrays.stream(codes)
+                        .map(code -> "{\"aspect\":\"" + code + "\",\"sentiment\":\"NEGATIVE\",\"confidence\":0.92}")
+                        .collect(java.util.stream.Collectors.joining(","))
+                + "]}";
+    }
+
+    private UUID createReview(int rating, String text) throws Exception {
+        return uuid(mvc.perform(json(post(API + "/reviews").with(manager()), Map.of("rating", rating, "text", text)))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsByteArray());
+    }
+
+    private UUID uuid(byte[] response) {
+        return UUID.fromString(json.readTree(response).path("data").path("id").asText());
+    }
+
+    private MockHttpServletRequestBuilder json(MockHttpServletRequestBuilder request, Object value) {
+        return request.contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsBytes(value));
+    }
+
+    private UUID department(String code) {
+        return jdbc.queryForObject("SELECT id FROM qm_department WHERE code=?", UUID.class, code);
+    }
+
+    private UUID account(String pmsRole, String qualityRole, UUID department) {
+        UUID id = UUID.randomUUID();
+        jdbc.update("INSERT INTO users(id,full_name,email) VALUES (?,'Nhân sự kiểm thử',?)", id, id + "@example.test");
+        jdbc.update("INSERT INTO user_roles(user_id,role_id) SELECT ?,id FROM roles WHERE code=?", id, pmsRole);
+        jdbc.update(
+                "INSERT INTO qm_membership(user_id,role,department_id) VALUES (?,?,?)", id, qualityRole, department);
+        return id;
+    }
+
+    private org.springframework.test.web.servlet.request.RequestPostProcessor manager() {
+        return user(manager.toString()).roles("MANAGER");
+    }
+
+    private org.springframework.test.web.servlet.request.RequestPostProcessor admin() {
+        return user(admin.toString()).roles("MANAGER");
+    }
+}
