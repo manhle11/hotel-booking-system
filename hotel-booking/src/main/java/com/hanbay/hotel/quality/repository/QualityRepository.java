@@ -81,14 +81,40 @@ public class QualityRepository {
     }
 
     public List<Aspect> aspects(UUID reviewId, Scope scope) {
+        return aspects(List.of(reviewId), scope);
+    }
+
+    public List<Aspect> aspects(List<UUID> reviewIds, Scope scope) {
         return jdbc.query(
                 """
                 SELECT a.*,c.label_vi,c.department_id,c.is_critical FROM qm_review_aspect a
                 JOIN qm_aspect_catalog c ON c.code=a.aspect_code
-                WHERE a.review_id=:id AND (:global OR c.department_id=:dept) ORDER BY c.model_index
+                WHERE a.review_id IN (:ids) AND (:global OR c.department_id=:dept) ORDER BY c.model_index
                 """,
-                params(scope).addValue("id", reviewId),
+                params(scope).addValue("ids", reviewIds),
                 aspectMapper());
+    }
+
+    public record ReviewTicketStatus(UUID reviewId, Status status) {}
+
+    public List<ReviewTicketStatus> ticketStatuses(List<UUID> ids, Scope scope) {
+        return jdbc.query(
+                "SELECT DISTINCT t.review_id,t.status FROM qm_ticket t WHERE t.review_id IN (:ids) AND " + ticketScope()
+                        + " ORDER BY t.status",
+                params(scope).addValue("ids", ids),
+                (rs, n) -> new ReviewTicketStatus(uuid(rs, "review_id"), Status.valueOf(rs.getString("status"))));
+    }
+
+    public ReplyDraft replyDraft(UUID id) {
+        return jdbc.queryForObject(
+                """
+                SELECT guest_reply_draft,guest_reply_saved_at,guest_reply_version FROM qm_review WHERE id=:id
+                """,
+                Map.of("id", id),
+                (rs, n) -> new ReplyDraft(
+                        rs.getString("guest_reply_draft"),
+                        instant(rs, "guest_reply_saved_at"),
+                        rs.getLong("guest_reply_version")));
     }
 
     public List<Aspect> allAspects(UUID reviewId) {

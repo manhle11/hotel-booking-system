@@ -135,13 +135,18 @@ try {
     return (await response.json()).data;
   }
   async function suggest() {
+    const button = page
+      .locator('.assignment-toolbar button:enabled:not(.ant-btn-loading)')
+      .filter({ hasText: 'Gợi ý xếp phòng' });
+    await button.waitFor();
     const [response] = await Promise.all([
       page.waitForResponse(
         (r) => new URL(r.url()).pathname === `${api}/plans` && r.request().method() === 'POST',
       ),
-      page.getByRole('button', { name: 'Gợi ý xếp phòng', exact: true }).click(),
+      button.press('Enter'),
     ]);
     assert.equal(response.status(), 200, 'Suggest returns a plan');
+    await button.waitFor();
   }
   await session(fixture.staffToken, 'RECEPTIONIST');
   phase = 'suggest draft';
@@ -171,7 +176,18 @@ try {
     },
   );
   assert.equal(update.status(), 200, 'Manager can unlock with a reason');
-  await page.getByRole('button', { name: 'Làm mới lịch gán phòng', exact: true }).click();
+  const [refreshed] = await Promise.all([
+    page.waitForResponse(
+      (r) => new URL(r.url()).pathname === api && r.request().method() === 'GET',
+    ),
+    page.getByRole('button', { name: 'Làm mới lịch gán phòng', exact: true }).click(),
+  ]);
+  assert.equal(refreshed.status(), 200);
+  assert.equal(
+    (await refreshed.json()).data.bookings.find((booking) => booking.id === fixture.bookingA)
+      .allocationStatus,
+    'TENTATIVE',
+  );
   phase = 'confirm stale draft is disabled';
   await page
     .getByText('Lịch đã cập nhật hoặc gợi ý hết hạn. Vui lòng lấy gợi ý mới.', { exact: true })

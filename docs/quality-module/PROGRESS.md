@@ -308,3 +308,64 @@ dữ liệu kiểm thử tự ký. Dữ liệu demo được sinh ra tệp tạm
 `/private/tmp/quality-phase4-full-verify.log`. Surefire có cảnh báo timeout
 khi đóng JVM sau khi toàn bộ JUnit đã kết thúc. Maven vẫn hoàn tất đóng gói
 và trả exit 0.
+
+## 30/11/2026 — Phase 5, trước CHECKPOINT 3
+
+Phase 4 đã được push tại commit `28ba580` trên nhánh `feat/quality-management`.
+
+- `/quality` có năm KPI so với kỳ liền trước cùng độ dài. Ticket mở và quá
+  SLA của kỳ cũ lấy theo trạng thái tại cuối kỳ. Bản đồ nhiệt theo khía cạnh
+  hoặc bộ phận, biểu đồ điểm và số review, trích đoạn tiêu cực và cảnh báo gần
+  nhất cùng dùng phạm vi QM. Chọn một ô bản đồ nhiệt để mở tóm tắt và truy
+  cập review liên quan trong tuần đó.
+- `/quality/reviews` có lọc theo ngày, nguồn, cảm xúc, khía cạnh, bộ phận, số
+  sao và tìm nội dung. Khoảng thời gian dùng chung với tổng quan được lưu
+  trong URL. Drawer hiển thị nội dung đã che, booking, phòng, nhãn, confidence
+  và ticket liên quan. Nhãn dưới 70% chưa xác nhận có viền đứt và ghi chú.
+- QM_ADMIN và QM_MANAGER có thể nhập review, yêu cầu phân tích lại và lưu bản
+  nháp phản hồi. Trưởng bộ phận xem, sửa nhãn và tạo ticket trong phạm vi được
+  cấp. Bản nháp dùng version riêng để chặn ghi đè và áp dụng cùng quy tắc
+  che thông tin của Quality. Việc gửi phản hồi cho khách thực hiện qua kênh gốc.
+- Endpoint dashboard bổ sung so sánh, heatmap, xu hướng và cảnh báo trong một
+  response. Endpoint inbox giữ định dạng cũ khi không bật `includeSummary`.
+  Phân quyền và lọc dữ liệu được thực hiện tại backend.
+
+### Tạo preview với dữ liệu demo
+
+1. Sinh CSV từ snapshot VLSP đã ghim bằng
+   `cd absa-service && .venv/bin/python -m scripts.seed_from_vlsp --output /tmp/quality-demo.csv`.
+2. Chạy `npm run build` trong `client`. Từ `hotel-booking`, chạy
+   `./mvnw -Dquality.e2e=true -Dtest=QualityBrowserIntegrationTest -Dquality.seed.csv=/tmp/quality-demo.csv -Dquality.screenshots=../output/quality-checkpoint-3 test`.
+   Nếu Chromium được cài ngoài cache Playwright mặc định, đặt
+   `PLAYWRIGHT_CHROMIUM_EXECUTABLE` tới chương trình Chromium.
+3. Preview dùng 500 câu demo tổng hợp và nhãn VLSP trong Testcontainers.
+   Luồng phân tích review mới chạy qua worker thật và endpoint ABSA WireMock.
+
+### Xác minh trước khi duyệt
+
+- Chromium đi qua nhập review, worker phân tích, ticket tự động, sửa nhãn,
+  lưu bản nháp, tạo ticket thủ công và cập nhật ticket tự động đến RESOLVED
+  qua API. Luồng khảo sát công khai gửi một lần. Cửa sổ review được kiểm tra
+  tại 390 px và trang giữ nguyên chiều rộng viewport.
+- Frontend pass 540/540 test, format check, lint và build. ABSA pass 44/44
+  test với model đã ghim chạy offline. Request dashboard với 50.000 review
+  và 150.000 nhãn mẫu mất 160,62 ms qua MockMvc.
+- Maven chạy 1.187 test, 1.186 pass và có một timeout ở Playwright gán phòng.
+  Artifact chẩn đoán xác nhận nút gợi ý đang hiển thị và đã bật, nhưng locator
+  tên chính xác không tìm được nút sau cập nhật. Đã sửa script đợi lịch làm mới,
+  chọn nút theo chữ hiển thị và kích hoạt bằng bàn phím. Lượt `verify` riêng
+  của gán phòng pass, đóng gói và Spotless pass. JaCoCo Quality đạt 91,44%
+  line coverage (1.634/1.787).
+- Kiểm tra điều hướng bàn phím trên bản đồ nhiệt. Tỷ lệ tương phản của chữ
+  trên các nhãn và màu chữ phụ đã đo từ 6,20:1 đến 9,02:1. Chưa thực hiện
+  kiểm toán WCAG AA toàn ứng dụng.
+
+### CHECKPOINT 3
+
+- [Tổng quan chất lượng](../../output/quality-checkpoint-3/tong-quan.png)
+- [Hộp thư review](../../output/quality-checkpoint-3/hop-thu-review.png)
+- [Chi tiết review](../../output/quality-checkpoint-3/chi-tiet-review.png)
+- [Chi tiết review trên mobile](../../output/quality-checkpoint-3/chi-tiet-review-mobile.png)
+
+Phạm vi bàn giao gồm hai màn hình đầu cùng drawer. Màn quản lý ticket và
+trang chi tiết khía cạnh đầy đủ sẽ thực hiện sau khi duyệt giao diện theo PLAN.

@@ -1,0 +1,171 @@
+// @vitest-environment jsdom
+
+import '@testing-library/jest-dom/vitest';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter, Outlet, Route, Routes, useLocation } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { qualityApi, type Aspect, type QualityScope, type Review } from './quality-data';
+import { QualityOverviewPage } from './quality-overview-page';
+import { QualityReviewsPage } from './quality-reviews-page';
+import { readQualityPeriod } from './quality-search';
+
+const range = { from: '2026-01-01', to: '2026-01-31' };
+const id = '10000000-0000-4000-8000-000000000001';
+const departmentId = '20000000-0000-4000-8000-000000000001';
+const scope: QualityScope = { userId: id, role: 'QM_MANAGER', departmentId: null };
+const roomAspect: Aspect = {
+  id,
+  code: 'ROOMS#CLEANLINESS',
+  label: 'Vệ sinh – Phòng',
+  departmentId,
+  sentiment: 'NEGATIVE',
+  correctedSentiment: null,
+  confidence: 0.62,
+};
+const review: Review = {
+  id,
+  source: 'MANUAL',
+  text: 'Phòng còn bụi.',
+  createdAt: '2026-01-18T02:00:00Z',
+  rating: 2,
+  status: 'ANALYZED',
+  roomNo: '406',
+  stayDate: '2026-01-17',
+  bookingId: id,
+};
+
+function CurrentLocation() {
+  const { search } = useLocation();
+  return <output aria-label="Bộ lọc URL">{search}</output>;
+}
+
+function show(path: string) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={[path]}>
+        <CurrentLocation />
+        <Routes>
+          <Route element={<Outlet context={scope} />}>
+            <Route path="/quality" element={<QualityOverviewPage />} />
+            <Route path="/quality/reviews" element={<QualityReviewsPage />} />
+          </Route>
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+describe('quality workspace', () => {
+  beforeEach(() => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn().mockReturnValue({
+        matches: false,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+      }),
+    );
+    vi.spyOn(qualityApi, 'catalog').mockResolvedValue([]);
+    vi.spyOn(qualityApi, 'departments').mockResolvedValue([]);
+  });
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('validates date pairs before requesting data and preserves shared dates', () => {
+    expect(readQualityPeriod(new URLSearchParams(range))).toEqual(range);
+    expect(
+      readQualityPeriod(new URLSearchParams({ from: '2026-02-30', to: '2026-03-12' })).from,
+    ).not.toBe('2026-02-30');
+  });
+
+  it('opens a heatmap value and links to an aspect and dates in the inbox', async () => {
+    const current = {
+      score: null,
+      reviews: 0,
+      negativePercent: 0,
+      openTickets: 0,
+      overdueTickets: 0,
+    };
+    vi.spyOn(qualityApi, 'dashboard').mockResolvedValue({
+      current: { ...current, openTickets: 1 },
+      previous: current,
+      heatmap: [
+        {
+          day: '2026-01-12',
+          aspect: roomAspect.code,
+          label: roomAspect.label,
+          departmentId,
+          pos: 0,
+          neg: 1,
+          neu: 0,
+          score: -1,
+        },
+      ],
+      trend: [{ week: '2026-01-12', reviews: 0, score: null }],
+      complaints: [],
+      alerts: [],
+    });
+    show('/quality?from=2026-01-01&to=2026-01-31');
+    const cell = await screen.findByRole('button', { name: /Vệ sinh – Phòng.*12\/01/ });
+    expect(screen.getByText('+1 so với kỳ trước')).toBeVisible();
+    fireEvent.click(cell);
+    expect(await screen.findByRole('link', { name: /Xem review trong tuần/ })).toHaveAttribute(
+      'href',
+      '/quality/reviews?from=2026-01-12&to=2026-01-18&aspect=ROOMS%23CLEANLINESS',
+    );
+  });
+
+  it('shows low confidence, ticket status, review details, and saves the URL search', async () => {
+    const list = vi.spyOn(qualityApi, 'inbox').mockResolvedValue({
+      content: [{ review, aspects: [roomAspect], ticketStatuses: ['OPEN'] }],
+      page: 0,
+      size: 15,
+      totalElements: 1,
+      totalPages: 1,
+      first: true,
+      last: true,
+    });
+    vi.spyOn(qualityApi, 'detail').mockResolvedValue({
+      review,
+      aspects: [roomAspect],
+      tickets: [],
+      bookingCode: 'BK-001',
+      replyDraft: { text: null, version: 0, savedAt: null },
+    });
+    show('/quality/reviews?from=2026-01-01&to=2026-01-31');
+    expect((await screen.findByText(/Cần xác nhận/)).closest('.ant-tag')).toHaveClass(
+      'qm-uncertain',
+    );
+    expect(screen.getByText('Đang mở')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: /Xem review/ }));
+    expect(await screen.findByText('BK-001')).toBeVisible();
+    expect(screen.getByText('Độ tin cậy 62%')).toBeVisible();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Tìm theo nội dung' }), {
+      target: { value: 'bụi' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Tìm' }));
+    await waitFor(() =>
+      expect(list).toHaveBeenLastCalledWith(
+        expect.objectContaining({ q: 'bụi', page: 0, ...range }),
+        expect.any(AbortSignal),
+      ),
+    );
+    expect(screen.getByLabelText('Bộ lọc URL')).toHaveTextContent('q=b%E1%BB%A5i');
+  });
+});

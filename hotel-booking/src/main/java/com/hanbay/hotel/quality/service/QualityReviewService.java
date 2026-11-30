@@ -11,6 +11,7 @@ import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.util.*;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.stereotype.Service;
@@ -39,7 +40,10 @@ public class QualityReviewService {
             int size) {}
 
     public PageResponse<Review> list(Filter filter) {
-        Scope scope = access.analytics();
+        return list(filter, access.analytics());
+    }
+
+    private PageResponse<Review> list(Filter filter, Scope scope) {
         if (filter.page() < 0
                 || filter.size() < 1
                 || filter.size() > 100
@@ -108,10 +112,78 @@ public class QualityReviewService {
                 filter.page() >= pages - 1);
     }
 
+    public PageResponse<ReviewSummary> inbox(Filter filter) {
+        Scope scope = access.analytics();
+        var page = list(filter, scope);
+        var ids = page.content().stream().map(Review::id).toList();
+        if (ids.isEmpty())
+            return new PageResponse<>(
+                    List.of(),
+                    page.page(),
+                    page.size(),
+                    page.totalElements(),
+                    page.totalPages(),
+                    page.first(),
+                    page.last());
+        var aspects = store.aspects(ids, scope).stream().collect(Collectors.groupingBy(Aspect::reviewId));
+        var tickets = store.ticketStatuses(ids, scope).stream()
+                .collect(Collectors.groupingBy(
+                        QualityRepository.ReviewTicketStatus::reviewId,
+                        Collectors.mapping(QualityRepository.ReviewTicketStatus::status, Collectors.toList())));
+        var content = page.content().stream()
+                .map(review -> new ReviewSummary(
+                        review,
+                        aspects.getOrDefault(review.id(), List.of()),
+                        tickets.getOrDefault(review.id(), List.of())))
+                .toList();
+        return new PageResponse<>(
+                content, page.page(), page.size(), page.totalElements(), page.totalPages(), page.first(), page.last());
+    }
+
     public ReviewDetail detail(UUID id) {
         Scope scope = access.analytics();
         Review review = store.review(id, scope);
-        return new ReviewDetail(review, store.aspects(id, scope), store.tickets(scope, id, null, 100, 0));
+        String bookingCode = review.bookingId() == null
+                ? null
+                : store
+                        .jdbc()
+                        .query(
+                                "SELECT booking_code FROM bookings WHERE id=:id",
+                                Map.of("id", review.bookingId()),
+                                (rs, n) -> text.clean(rs.getString(1)))
+                        .stream()
+                        .findFirst()
+                        .orElse(null);
+        return new ReviewDetail(
+                review,
+                store.aspects(id, scope),
+                store.tickets(scope, id, null, 100, 0),
+                bookingCode,
+                scope.global() ? store.replyDraft(id) : null);
+    }
+
+    @Transactional
+    public ReplyDraft saveDraft(UUID id, SaveReplyDraft request) {
+        Scope scope = access.analytics();
+        if (!scope.global()) throw QualityException.forbidden();
+        Review review = store.review(id, scope);
+        String draft = text.clean(request.text(), store.guestNames(review.bookingId()));
+        if (draft.length() > 4000) throw QualityException.invalid("Bản nháp vượt 4.000 ký tự sau khi che thông tin");
+        var parameters = new MapSqlParameterSource()
+                .addValue("id", id)
+                .addValue("version", request.version())
+                .addValue("text", draft.isBlank() ? null : draft)
+                .addValue("at", draft.isBlank() ? null : Timestamp.from(clock.instant()));
+        int changed = store.jdbc()
+                .update(
+                        """
+                UPDATE qm_review SET guest_reply_draft=:text, guest_reply_saved_at=:at,
+                    guest_reply_version=guest_reply_version+1
+                WHERE id=:id AND guest_reply_version=:version
+                """,
+                        parameters);
+        if (changed != 1) throw QualityException.conflict();
+        return store.replyDraft(id);
     }
 
     @Transactional

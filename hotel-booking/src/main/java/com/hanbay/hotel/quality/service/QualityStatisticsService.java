@@ -6,7 +6,10 @@ import com.hanbay.hotel.quality.exception.QualityException;
 import com.hanbay.hotel.quality.repository.QualityRepository;
 import java.sql.Timestamp;
 import java.time.Clock;
+import java.time.DayOfWeek;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
+import java.time.temporal.TemporalAdjusters;
 import java.util.*;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -65,7 +68,10 @@ public class QualityStatisticsService {
     }
 
     public Overview overview(LocalDate from, LocalDate to) {
-        Scope scope = access.analytics();
+        return overview(access.analytics(), from, to, false);
+    }
+
+    private Overview overview(Scope scope, LocalDate from, LocalDate to, boolean periodSnapshot) {
         var p = range(scope, from, to);
         long count = store.jdbc()
                 .queryForObject(
@@ -87,18 +93,7 @@ public class QualityStatisticsService {
                 """,
                         p,
                         Long.class);
-        long open = store.jdbc()
-                .queryForObject(
-                        "SELECT count(*) FROM qm_ticket t WHERE t.status IN ('OPEN','IN_PROGRESS') AND "
-                                + QualityRepository.ticketScope(),
-                        p,
-                        Long.class);
-        long overdue = store.jdbc()
-                .queryForObject(
-                        "SELECT count(*) FROM qm_ticket t WHERE t.status IN ('OPEN','IN_PROGRESS') AND t.sla_due_at<:now AND "
-                                + QualityRepository.ticketScope(),
-                        p,
-                        Long.class);
+        var counts = ticketCounts(p, periodSnapshot && to.isBefore(LocalDate.now(clock)));
         var scores = scores(scope, from, to, "month", null, null);
         var totals = new LinkedHashMap<String, Score>();
         for (var item : scores)
@@ -127,9 +122,116 @@ public class QualityStatisticsService {
                         scores.stream().mapToLong(Score::pos).sum(),
                         scores.stream().mapToLong(Score::neg).sum(),
                         scores.stream().mapToLong(Score::neu).sum()),
-                open,
-                overdue,
+                counts.open(),
+                counts.overdue(),
                 top);
+    }
+
+    private record TicketCounts(long open, long overdue) {}
+
+    private TicketCounts ticketCounts(MapSqlParameterSource parameters, boolean historical) {
+        String time = historical ? ":to" : ":now";
+        String state = historical
+                ? """
+                t.created_at<:to AND COALESCE((
+                    SELECT e.payload->>'to' FROM qm_ticket_event e
+                    WHERE e.ticket_id=t.id AND e.type='STATUS_CHANGED' AND e.created_at<:to
+                    ORDER BY e.created_at DESC,e.id DESC LIMIT 1
+                ),'OPEN') IN ('OPEN','IN_PROGRESS')
+                """
+                : "t.status IN ('OPEN','IN_PROGRESS')";
+        return store.jdbc()
+                .queryForObject(
+                        "SELECT count(*),count(*) FILTER (WHERE t.sla_due_at<" + time + ") FROM qm_ticket t WHERE "
+                                + state + " AND " + QualityRepository.ticketScope(),
+                        parameters,
+                        (rs, n) -> new TicketCounts(rs.getLong(1), rs.getLong(2)));
+    }
+
+    public List<Catalog> catalog() {
+        Scope scope = access.analytics();
+        return store.catalog().stream()
+                .filter(item -> scope.global() || scope.departmentId().equals(item.departmentId()))
+                .toList();
+    }
+
+    public Dashboard dashboard(LocalDate from, LocalDate to) {
+        Scope scope = access.analytics();
+        QualityReviewService.validateDates(from, to);
+        long days = ChronoUnit.DAYS.between(from, to) + 1;
+        if (days > 366 || from.minusDays(days).getYear() < 1900)
+            throw QualityException.invalid("Tổng quan hỗ trợ kỳ tối đa 366 ngày");
+        Overview current = overview(scope, from, to, true);
+        Overview previous = overview(scope, from.minusDays(days), from.minusDays(1), true);
+        var heatmap = scores(scope, from, to, "week", null, null);
+        var p = range(scope, from, to).addValue("zone", clock.getZone().getId());
+        var trend = trend(from, to, heatmap, p);
+        var complaints =
+                current.topNegative().stream().map(score -> complaint(score, p)).toList();
+        var alerts = store.jdbc()
+                .query(
+                        "SELECT t.* FROM qm_ticket t WHERE t.rule_id IS NOT NULL "
+                                + "AND t.created_at>=:from AND t.created_at<:to AND " + QualityRepository.ticketScope()
+                                + " ORDER BY t.created_at DESC,t.id LIMIT 5",
+                        p,
+                        store.ticketMapper());
+        return new Dashboard(current, previous, heatmap, trend, complaints, alerts);
+    }
+
+    private Complaint complaint(Score score, MapSqlParameterSource parameters) {
+        return store
+                .jdbc()
+                .query(
+                        """
+                SELECT r.* FROM qm_review_aspect a JOIN qm_review r ON r.id=a.review_id
+                WHERE a.aspect_code=:aspect AND COALESCE(a.corrected_sentiment,a.sentiment)='NEGATIVE'
+                  AND r.status='ANALYZED' AND r.created_at>=:from AND r.created_at<:to AND r.text_clean<>''
+                ORDER BY a.confidence DESC,r.created_at DESC,r.id LIMIT 1
+                """,
+                        parameters.addValue("aspect", score.aspect()),
+                        store.reviewMapper())
+                .stream()
+                .map(r -> new Complaint(
+                        score,
+                        r.id(),
+                        r.text().codePointCount(0, r.text().length()) <= 180
+                                ? r.text()
+                                : r.text().substring(0, r.text().offsetByCodePoints(0, 180)) + "…"))
+                .findFirst()
+                .orElseGet(() -> new Complaint(score, null, null));
+    }
+
+    private List<Trend> trend(LocalDate from, LocalDate to, List<Score> heatmap, MapSqlParameterSource parameters) {
+        Map<LocalDate, Long> counts = new HashMap<>();
+        store.jdbc()
+                .query(
+                        """
+                SELECT date_trunc('week',r.created_at AT TIME ZONE :zone)::date AS week,count(*) AS reviews
+                FROM qm_review r WHERE r.created_at>=:from AND r.created_at<:to AND
+                """
+                                + QualityRepository.reviewScope() + " GROUP BY 1",
+                        parameters,
+                        rs -> {
+                            counts.put(rs.getObject("week", LocalDate.class), rs.getLong("reviews"));
+                        });
+        Map<LocalDate, long[]> sentiments = new HashMap<>();
+        for (var item : heatmap) {
+            var values = sentiments.computeIfAbsent(item.day(), day -> new long[3]);
+            values[0] += item.pos();
+            values[1] += item.neg();
+            values[2] += item.neu();
+        }
+        List<Trend> trend = new ArrayList<>();
+        for (LocalDate week = from.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+                !week.isAfter(to);
+                week = week.plusWeeks(1)) {
+            var values = sentiments.get(week);
+            trend.add(new Trend(
+                    week,
+                    counts.getOrDefault(week, 0L),
+                    values == null ? null : score(values[0], values[1], values[2])));
+        }
+        return trend;
     }
 
     public List<RoomScore> rooms(LocalDate from, LocalDate to, String aspect) {

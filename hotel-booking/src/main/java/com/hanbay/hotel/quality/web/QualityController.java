@@ -48,6 +48,17 @@ public class QualityController {
         return ApiResponse.success(statistics.overview(start(from, to), end(to)));
     }
 
+    @GetMapping("/dashboard")
+    public ApiResponse<Dashboard> dashboard(
+            @RequestParam(required = false) LocalDate from, @RequestParam(required = false) LocalDate to) {
+        return ApiResponse.success(statistics.dashboard(start(from, to), end(to)));
+    }
+
+    @GetMapping("/aspects/catalog")
+    public ApiResponse<List<Catalog>> catalogForAnalytics() {
+        return ApiResponse.success(statistics.catalog());
+    }
+
     @GetMapping("/aspects/scores")
     public ApiResponse<List<Score>> scores(
             @RequestParam(required = false) LocalDate from,
@@ -82,14 +93,21 @@ public class QualityController {
             @RequestParam(required = false) LocalDate from,
             @RequestParam(required = false) LocalDate to,
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size) {
-        return ApiResponse.success(reviews.list(new QualityReviewService.Filter(
-                source, sentiment, aspect, department, rating, q, from, to, page, size)));
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(defaultValue = "false") boolean includeSummary) {
+        var filter =
+                new QualityReviewService.Filter(source, sentiment, aspect, department, rating, q, from, to, page, size);
+        return includeSummary ? ApiResponse.success(reviews.inbox(filter)) : ApiResponse.success(reviews.list(filter));
     }
 
     @GetMapping("/reviews/{id}")
     public ApiResponse<ReviewDetail> review(@PathVariable UUID id) {
         return ApiResponse.success(reviews.detail(id));
+    }
+
+    @PutMapping("/reviews/{id}/reply-draft")
+    public ApiResponse<ReplyDraft> saveReplyDraft(@PathVariable UUID id, @Valid @RequestBody SaveReplyDraft request) {
+        return ApiResponse.success(reviews.saveDraft(id, request));
     }
 
     @PostMapping("/reviews")

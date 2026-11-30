@@ -144,7 +144,12 @@ public final class QualityModels {
             Severity severity,
             boolean enabled) {}
 
-    public record ReviewDetail(Review review, List<Aspect> aspects, List<Ticket> tickets) {}
+    public record ReviewSummary(Review review, List<Aspect> aspects, List<Status> ticketStatuses) {}
+
+    public record ReplyDraft(String text, Instant savedAt, long version) {}
+
+    public record ReviewDetail(
+            Review review, List<Aspect> aspects, List<Ticket> tickets, String bookingCode, ReplyDraft replyDraft) {}
 
     public record TicketDetail(Ticket ticket, Review review, List<TicketEvent> events) {}
 
@@ -167,6 +172,18 @@ public final class QualityModels {
             long openTickets,
             long overdueTickets,
             List<Score> topNegative) {}
+
+    public record Trend(LocalDate week, long reviews, Double score) {}
+
+    public record Complaint(Score score, UUID reviewId, String excerpt) {}
+
+    public record Dashboard(
+            Overview current,
+            Overview previous,
+            List<Score> heatmap,
+            List<Trend> trend,
+            List<Complaint> complaints,
+            List<Ticket> alerts) {}
 
     public record AspectDetail(
             Catalog aspect, List<Score> trend, List<Review> reviews, List<RoomScore> rooms, List<Ticket> tickets) {}

@@ -149,12 +149,38 @@ export const router = createBrowserRouter([
         ),
         children: [
           {
-            path: ROUTE_PATHS.qualityImport,
+            path: ROUTE_PATHS.quality,
             hydrateFallbackElement: routeHydrationFallback,
             lazy: async () => {
-              const { QualityImportPage } = await import('@features/quality/quality-import-page');
-              return { Component: QualityImportPage };
+              const { QualityShell } = await import('@features/quality/quality-shell');
+              return { Component: QualityShell };
             },
+            children: [
+              {
+                index: true,
+                lazy: async () => {
+                  const { QualityOverviewPage } =
+                    await import('@features/quality/quality-overview-page');
+                  return { Component: QualityOverviewPage };
+                },
+              },
+              {
+                path: ROUTE_PATHS.qualityReviews,
+                lazy: async () => {
+                  const { QualityReviewsPage } =
+                    await import('@features/quality/quality-reviews-page');
+                  return { Component: QualityReviewsPage };
+                },
+              },
+              {
+                path: ROUTE_PATHS.qualityImport,
+                lazy: async () => {
+                  const { QualityImportPage } =
+                    await import('@features/quality/quality-import-page');
+                  return { Component: QualityImportPage };
+                },
+              },
+            ],
           },
           {
             element: (

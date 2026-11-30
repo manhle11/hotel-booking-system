@@ -16,6 +16,7 @@ import {
   SafetyCertificateOutlined,
   StarOutlined,
   ApartmentOutlined,
+  AuditOutlined,
 } from '@ant-design/icons';
 import { HomeOutlined, LoginOutlined } from '@ant-design/icons';
 import { Avatar, Button, Dropdown, Layout, Menu, Space, Typography, type MenuProps } from 'antd';
@@ -23,6 +24,7 @@ import { useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 
 import { useAuth } from '../features/authentication/providers/auth-context';
+import { canViewQuality, useQualityScope } from '../features/quality/quality-data';
 import { ROUTE_PATHS } from '../routes/routePaths';
 import { USER_ROLES } from '../types/common';
 import { hasRouteRole, ROUTE_ROLES } from '../routes/route-access';
@@ -43,6 +45,8 @@ export function DashboardLayout() {
   const canViewTodayArrivals = canCreateBooking;
   const canViewTodayDepartures = canCreateBooking;
 
+  const qualityAccess = useQualityScope(!isAdmin && roles.length > 0, session?.user?.id);
+
   const menuItems: MenuProps['items'] = [
     ...(isAdmin
       ? [
@@ -56,6 +60,9 @@ export function DashboardLayout() {
       : []),
     ...(canViewManagerDashboard
       ? [{ key: '/dashboard', icon: <DashboardOutlined />, label: 'Tổng quan' }]
+      : []),
+    ...(canViewQuality(qualityAccess.data)
+      ? [{ key: ROUTE_PATHS.quality, icon: <AuditOutlined />, label: 'Chất lượng' }]
       : []),
     ...(canCreateBooking
       ? [{ key: '/rooms/search', icon: <PlusCircleOutlined />, label: 'Tạo đặt phòng' }]
@@ -191,7 +198,11 @@ export function DashboardLayout() {
           theme="dark"
           mode="inline"
           items={menuItems}
-          selectedKeys={[location.pathname]}
+          selectedKeys={[
+            location.pathname.startsWith(ROUTE_PATHS.quality + '/')
+              ? ROUTE_PATHS.quality
+              : location.pathname,
+          ]}
           defaultOpenKeys={canMonitorPayments ? ['payment-monitoring'] : []}
           onClick={({ key }) => key.startsWith('/') && navigate(key)}
         />

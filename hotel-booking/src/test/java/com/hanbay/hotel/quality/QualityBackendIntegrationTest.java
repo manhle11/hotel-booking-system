@@ -799,6 +799,74 @@ class QualityBackendIntegrationTest {
     }
 
     @Test
+    void dashboardUsesScopedQuotesAndHistoricalTicketStatus() throws Exception {
+        UUID withComplaint = createReview(2, "Phòng có bụi. guest@example.test");
+        stub(aspects(CLEAN, SERVICE));
+        worker.runOnce();
+        jdbc.update("UPDATE qm_review SET created_at=now()-interval '1 day' WHERE id=?", withComplaint);
+        aggregation.refresh();
+        LocalDate today = LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
+        UUID old = jdbc.queryForObject(
+                """
+                INSERT INTO qm_ticket(title,department_id,severity,sla_due_at,created_at,status,root_cause,action_taken,resolved_at)
+                VALUES ('Lỗi kiểm tra',?,'MEDIUM',now()-interval '3 days',now()-interval '4 days',
+                    'RESOLVED','Thiếu hồ sơ','Đã kiểm tra',now()) RETURNING id
+                """,
+                UUID.class,
+                housekeeping);
+        jdbc.update(
+                """
+                INSERT INTO qm_ticket_event(ticket_id,type,payload)
+                VALUES (?,'STATUS_CHANGED','{"from":"IN_PROGRESS","to":"RESOLVED"}')
+                """,
+                old);
+        mvc.perform(get(API + "/dashboard")
+                        .param("from", today.minusDays(1).toString())
+                        .param("to", today.toString())
+                        .with(user(head.toString()).roles("HOUSEKEEPER")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.current.reviews").value(1))
+                .andExpect(jsonPath("$.data.current.openTickets").value(1))
+                .andExpect(jsonPath("$.data.previous.openTickets").value(1))
+                .andExpect(jsonPath("$.data.previous.overdueTickets").value(1))
+                .andExpect(jsonPath("$.data.complaints.length()").value(1))
+                .andExpect(jsonPath("$.data.complaints[0].excerpt").value("Phòng có bụi. [EMAIL]"))
+                .andExpect(jsonPath("$.data.alerts.length()").value(1));
+        mvc.perform(get(API + "/aspects/catalog").with(user(head.toString()).roles("HOUSEKEEPER")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[?(@.code=='SERVICE#GENERAL')]").isEmpty());
+        mvc.perform(get(API + "/reviews")
+                        .param("includeSummary", "true")
+                        .with(user(head.toString()).roles("HOUSEKEEPER")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[0].aspects.length()").value(1))
+                .andExpect(jsonPath("$.data.content[0].ticketStatuses[0]").value("OPEN"));
+    }
+
+    @Test
+    void reviewReplyDraftIsMaskedAndProtectedFromStaleWrites() throws Exception {
+        UUID id = createReview(4, "Phòng tốt");
+        mvc.perform(json(
+                        put(API + "/reviews/" + id + "/reply-draft").with(manager()),
+                        Map.of("version", 0, "text", "Cảm ơn. guest@example.test")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.text").value("Cảm ơn. [EMAIL]"))
+                .andExpect(jsonPath("$.data.version").value(1));
+        mvc.perform(json(
+                        put(API + "/reviews/" + id + "/reply-draft").with(manager()),
+                        Map.of("version", 0, "text", "Bản cũ")))
+                .andExpect(status().isConflict());
+        mvc.perform(json(
+                        put(API + "/reviews/" + id + "/reply-draft")
+                                .with(user(head.toString()).roles("HOUSEKEEPER")),
+                        Map.of("version", 1, "text", "Bản nháp của bộ phận")))
+                .andExpect(status().isForbidden());
+        mvc.perform(get(API + "/reviews/" + id).with(manager()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.replyDraft.text").value("Cảm ơn. [EMAIL]"));
+    }
+
+    @Test
     void loadsOverviewAndTrendForFiftyThousandReviews() throws Exception {
         jdbc.update(
                 """
@@ -824,6 +892,15 @@ class QualityBackendIntegrationTest {
                 .andExpect(jsonPath("$.data[0].score").value(1.0));
         double elapsedMs = (System.nanoTime() - started) / 1_000_000.0;
         System.out.printf(java.util.Locale.ROOT, "quality_overview_and_trend_50k_ms=%.2f%n", elapsedMs);
+        long dashboardStarted = System.nanoTime();
+        mvc.perform(get(API + "/dashboard").with(manager()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.current.reviews").value(50000))
+                .andExpect(jsonPath("$.data.current.score").value(1.0));
+        System.out.printf(
+                java.util.Locale.ROOT,
+                "quality_dashboard_50k_ms=%.2f%n",
+                (System.nanoTime() - dashboardStarted) / 1_000_000.0);
     }
 
     @Test

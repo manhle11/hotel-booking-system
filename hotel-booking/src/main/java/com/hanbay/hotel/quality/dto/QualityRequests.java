@@ -31,6 +31,13 @@ public final class QualityRequests {
 
     public record Correction(@NotNull Sentiment sentiment) {}
 
+    public record SaveReplyDraft(@NotNull @Size(max = 4000) String text, @NotNull @Min(0) Long version) {
+        @Override
+        public String toString() {
+            return "SaveReplyDraft[version=" + version + "]";
+        }
+    }
+
     public record CreateTicket(
             @NotBlank @Size(max = 200) String title,
             UUID reviewId,
