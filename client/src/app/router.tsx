@@ -12,7 +12,17 @@ import { ROUTE_PATHS } from '../routes/routePaths';
 
 const routeHydrationFallback = <LoadingPage />;
 
+const surveyRoute = {
+  hydrateFallbackElement: routeHydrationFallback,
+  lazy: async () => {
+    const { PublicSurveyPage } = await import('@features/quality/public-survey-page');
+    return { Component: PublicSurveyPage };
+  },
+};
+
 export const router = createBrowserRouter([
+  { path: '/s', ...surveyRoute },
+  { path: '/s/:token', ...surveyRoute },
   {
     path: '/hotel-map',
     hydrateFallbackElement: routeHydrationFallback,
@@ -138,6 +148,14 @@ export const router = createBrowserRouter([
           </RoleRoute>
         ),
         children: [
+          {
+            path: ROUTE_PATHS.qualityImport,
+            hydrateFallbackElement: routeHydrationFallback,
+            lazy: async () => {
+              const { QualityImportPage } = await import('@features/quality/quality-import-page');
+              return { Component: QualityImportPage };
+            },
+          },
           {
             element: (
               <RoleRoute allowedRoles={ROUTE_ROLES.admin}>

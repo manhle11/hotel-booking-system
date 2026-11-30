@@ -10,6 +10,7 @@ import jakarta.validation.Valid;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ContentDisposition;
@@ -97,8 +98,14 @@ public class QualityController {
     }
 
     @PostMapping(value = "/reviews/import", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public ApiResponse<QualityImportService.ImportResult> importReviews(@RequestParam MultipartFile file) {
-        return ApiResponse.success(imports.importFile(file));
+    public ApiResponse<QualityImportService.ImportResult> importReviews(
+            @RequestParam MultipartFile file, @RequestPart(required = false) Map<String, Integer> mapping) {
+        return ApiResponse.success(imports.importFile(file, mapping));
+    }
+
+    @PostMapping(value = "/reviews/import/preview", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ApiResponse<QualityImportService.ImportPreview> previewImport(@RequestParam MultipartFile file) {
+        return ApiResponse.success(imports.preview(file));
     }
 
     @PostMapping("/reviews/{id}/reanalyze")

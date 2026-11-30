@@ -19,11 +19,13 @@ import com.github.tomakehurst.wiremock.WireMockServer;
 import com.hanbay.hotel.quality.notify.NotificationService;
 import com.hanbay.hotel.quality.rules.PeriodicQualityRules;
 import com.hanbay.hotel.quality.service.QualityAggregation;
+import com.hanbay.hotel.quality.service.QualitySurveyInvitationService;
 import com.hanbay.hotel.quality.worker.AnalysisTransactions;
 import com.hanbay.hotel.quality.worker.AnalysisWorker;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.time.LocalDate;
 import java.util.HexFormat;
 import java.util.Map;
 import java.util.UUID;
@@ -35,11 +37,13 @@ import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mail.MailSendException;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mock.web.MockMultipartFile;
@@ -57,11 +61,21 @@ import tools.jackson.databind.ObjectMapper;
 @AutoConfigureMockMvc
 @SpringBootTest(
         properties = {
-            "booking.expiration.cron=-", "quality.enabled=true", "quality.worker.cron=-",
-            "quality.aggregation.cron=-", "quality.rules.frequency-cron=-", "quality.rules.score-drop-cron=-",
-            "quality.notifications.enabled=true", "quality.notifications.cron=-",
-                    "quality.webhook.secret=test-webhook-secret",
-            "debug=false", "logging.level.root=WARN", "logging.level.org.springframework=WARN"
+            "booking.expiration.cron=-",
+            "quality.enabled=true",
+            "quality.worker.cron=-",
+            "quality.aggregation.cron=-",
+            "quality.rules.frequency-cron=-",
+            "quality.rules.score-drop-cron=-",
+            "quality.notifications.enabled=true",
+            "quality.notifications.cron=-",
+            "quality.webhook.secret=test-webhook-secret",
+            "quality.surveys.enabled=true",
+            "quality.surveys.cron=-",
+            "quality.surveys.signing-key=survey-test-key-for-integration-fixtures",
+            "debug=false",
+            "logging.level.root=WARN",
+            "logging.level.org.springframework=WARN"
         })
 class QualityBackendIntegrationTest {
     private static final String API = "/api/v1/quality";
@@ -116,6 +130,9 @@ class QualityBackendIntegrationTest {
     @Autowired
     NotificationService notifications;
 
+    @Autowired
+    QualitySurveyInvitationService invitations;
+
     @MockitoBean
     JavaMailSender mail;
 
@@ -131,7 +148,7 @@ class QualityBackendIntegrationTest {
     void setup() {
         ABSA.resetAll();
         jdbc.execute(
-                "TRUNCATE qm_notification_outbox,qm_ticket_event,qm_ticket,qm_survey_token,qm_review_aspect,qm_review,qm_membership");
+                "TRUNCATE qm_survey_invitation,qm_notification_outbox,qm_ticket_event,qm_ticket,qm_survey_token,qm_review_aspect,qm_review,qm_membership");
         jdbc.update("UPDATE qm_alert_rule SET enabled=false,params='{}' WHERE code IN ('FREQUENCY','SCORE_DROP')");
         jdbc.update("DELETE FROM qm_alert_rule WHERE code='TEST_FREQ'");
         aggregation.refresh();
@@ -439,6 +456,216 @@ class QualityBackendIntegrationTest {
         }
         assertThat(jdbc.queryForObject("SELECT count(*) FROM qm_review WHERE source='CSV'", Integer.class))
                 .isEqualTo(2);
+    }
+
+    @Test
+    void previewsAndImportsMappedColumnsWithHistoricalReviewDate() throws Exception {
+        String data = "Nhận xét,Số sao,Ngày,Nguồn,Ngày lưu trú\nYên tĩnh,4,2025-04-02,ZALO,2025-04-01\n";
+        mvc.perform(multipart(API + "/reviews/import/preview").file(csv(data)).with(manager()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.rows").value(1))
+                .andExpect(jsonPath("$.data.suggestedMapping.review_date").value(2))
+                .andExpect(jsonPath("$.data.suggestedMapping.source").value(3));
+        mvc.perform(multipart(API + "/reviews/import/preview")
+                        .file(csv(data))
+                        .with(user(head.toString()).roles("HOUSEKEEPER")))
+                .andExpect(status().isForbidden());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM qm_review", Integer.class))
+                .isZero();
+        var invalid = mapping(Map.of("text", 0, "rating", 0));
+        mvc.perform(multipart(API + "/reviews/import")
+                        .file(csv(data))
+                        .file(invalid)
+                        .with(manager()))
+                .andExpect(status().isBadRequest());
+        var valid = mapping(Map.of("text", 0, "rating", 1, "review_date", 2, "source", 3, "stay_date", 4));
+        for (int i = 0; i < 2; i++) {
+            mvc.perform(multipart(API + "/reviews/import")
+                            .file(csv(data))
+                            .file(valid)
+                            .with(manager()))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.processed").value(1));
+        }
+        assertThat(jdbc.queryForList(
+                        """
+                SELECT (created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date
+                FROM qm_review WHERE source='ZALO' AND rating=4 AND stay_date='2025-04-01'
+                """,
+                        LocalDate.class))
+                .containsExactly(LocalDate.of(2025, 4, 2));
+        assertThat(transactions.claim()).hasSize(1);
+    }
+
+    @Test
+    void loadsFiveHundredHistoricalDemoReviewsWithoutDuplicates() throws Exception {
+        StringBuilder payload = new StringBuilder("external_id,review_date,source,lang,text\n");
+        LocalDate start = LocalDate.of(2025, 1, 1);
+        for (int index = 0; index < 500; index++) {
+            payload.append("demo-")
+                    .append(index)
+                    .append(',')
+                    .append(start.plusDays(index % 182))
+                    .append(",CSV,vi,Phòng sạch.\n");
+        }
+        for (int attempt = 0; attempt < 2; attempt++) {
+            mvc.perform(multipart(API + "/reviews/import")
+                            .file(csv(payload.toString()))
+                            .with(manager()))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.processed").value(500));
+        }
+        mvc.perform(get(API + "/overview")
+                        .param("from", "2025-01-01")
+                        .param("to", "2025-07-01")
+                        .with(manager()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.reviews").value(500));
+        assertThat(jdbc.queryForObject(
+                        "SELECT count(DISTINCT (created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date) FROM qm_review WHERE source='CSV'",
+                        Integer.class))
+                .isEqualTo(182);
+    }
+
+    @Test
+    void signedZaloReviewUsesHistoricalDateAndDeduplicates() throws Exception {
+        String body =
+                """
+                {"externalId":"zalo-inbox-42","text":"Phòng thoáng","guestName":"Robin","reviewDate":"2025-05-04"}
+                """;
+        for (int i = 0; i < 2; i++) {
+            mvc.perform(post(API + "/webhooks/ZALO")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .header("X-Quality-Signature", sign("ZALO", body))
+                            .content(body))
+                    .andExpect(status().isOk());
+        }
+        mvc.perform(post(API + "/webhooks/ZALO")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .header("X-Quality-Signature", sign("FACEBOOK", body))
+                        .content(body))
+                .andExpect(status().isForbidden());
+        assertThat(jdbc.queryForList(
+                        """
+                SELECT (created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date
+                FROM qm_review WHERE source='ZALO' AND external_id='zalo-inbox-42'
+                """,
+                        LocalDate.class))
+                .containsExactly(LocalDate.of(2025, 5, 4));
+    }
+
+    @Test
+    void checkoutInvitationsRetrySameLinkAndAllowOnlyOneSurvey() throws Exception {
+        UUID booking = pendingCheckout();
+        jdbc.update(
+                """
+                INSERT INTO booking_guests(booking_id,reference_id,full_name,email,is_primary,created_at)
+                VALUES (?,gen_random_uuid(),'Mary Anne','guest@example.test',true,now())
+                """,
+                booking);
+        String checkout = "UPDATE bookings SET status='CHECKED_OUT',checked_out_at=now()-interval '2 days' WHERE id=?";
+        jdbc.update(checkout, booking);
+        jdbc.update(checkout, booking);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM qm_survey_invitation", Integer.class))
+                .isOne();
+        surveyDue(booking);
+        doThrow(new MailSendException("Test SMTP failure"))
+                .doNothing()
+                .when(mail)
+                .send(any(SimpleMailMessage.class));
+        invitations.dispatch();
+        assertThat(jdbc.queryForObject(
+                        "SELECT attempts FROM qm_survey_invitation WHERE booking_id=? AND status='PENDING'",
+                        Integer.class,
+                        booking))
+                .isOne();
+
+        surveyDue(booking);
+        invitations.dispatch();
+        invitations.dispatch();
+        var emails = ArgumentCaptor.forClass(SimpleMailMessage.class);
+        verify(mail, times(2)).send(emails.capture());
+        assertThat(emails.getValue().getTo()).containsExactly("guest@example.test");
+        assertThat(emails.getAllValues())
+                .extracting(SimpleMailMessage::getText)
+                .containsOnly(emails.getValue().getText());
+        String url = emails.getValue()
+                .getText()
+                .lines()
+                .reduce((first, last) -> last)
+                .orElseThrow();
+        assertThat(url).startsWith("http://localhost:5173/s/#");
+        String token = java.net.URI.create(url).getFragment();
+        assertThat(token).matches("[A-Za-z0-9_-]{43}");
+        String hash = HexFormat.of()
+                .formatHex(MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.UTF_8)));
+        assertThat(jdbc.queryForObject(
+                        "SELECT token_hash FROM qm_survey_token WHERE booking_id=?", String.class, booking))
+                .isEqualTo(hash);
+        assertThat(jdbc.queryForObject(
+                        "SELECT status FROM qm_survey_invitation WHERE booking_id=?", String.class, booking))
+                .isEqualTo("SENT");
+        mvc.perform(get(API + "/public/surveys").header("X-Quality-Survey-Token", token))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"));
+        mvc.perform(json(
+                        post(API + "/public/surveys").header("X-Quality-Survey-Token", token),
+                        Map.of("rating", 5, "text", "Mary Anne. Tốt")))
+                .andExpect(status().isOk());
+        mvc.perform(json(post(API + "/public/surveys").header("X-Quality-Survey-Token", token), Map.of("rating", 4)))
+                .andExpect(status().isNotFound());
+        assertThat(jdbc.queryForObject(
+                        """
+                SELECT r.stay_date=(b.checked_out_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date
+                FROM qm_review r JOIN bookings b ON r.booking_id=b.id WHERE r.source='SURVEY' AND b.id=?
+                """,
+                        Boolean.class,
+                        booking))
+                .isTrue();
+    }
+
+    @Test
+    void skipsExpiredAndUnaddressableCheckoutInvitations() {
+        UUID missing = pendingCheckout();
+        UUID expired = pendingCheckout();
+        jdbc.update(
+                """
+                INSERT INTO booking_guests(booking_id,reference_id,full_name,email,is_primary,created_at)
+                VALUES (?,gen_random_uuid(),'Expired Guest','expired@example.test',true,now())
+                """,
+                expired);
+        jdbc.update("UPDATE bookings SET status='CHECKED_OUT' WHERE id IN (?,?)", missing, expired);
+        surveyDue(missing);
+        surveyDue(expired);
+        jdbc.update("UPDATE qm_survey_invitation SET created_at=now()-interval '8 days' WHERE booking_id=?", expired);
+        invitations.dispatch();
+        verifyNoInteractions(mail);
+        assertThat(jdbc.queryForObject(
+                        "SELECT count(*) FROM qm_survey_invitation WHERE status='SKIPPED'", Integer.class))
+                .isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM qm_survey_token", Integer.class))
+                .isZero();
+    }
+
+    private UUID pendingCheckout() {
+        return jdbc.queryForObject(
+                """
+                INSERT INTO bookings(booking_code,room_type_id,check_in_date,check_out_date,status,total_amount,created_at)
+                VALUES (?,(SELECT id FROM room_types LIMIT 1),current_date-3,current_date,'CONFIRMED',0,now())
+                RETURNING id
+                """,
+                UUID.class,
+                "BK-QM-" + UUID.randomUUID());
+    }
+
+    private void surveyDue(UUID booking) {
+        jdbc.update(
+                "UPDATE qm_survey_invitation SET next_attempt_at=now()-interval '1 minute' WHERE booking_id=?",
+                booking);
+    }
+
+    private MockMultipartFile mapping(Map<String, Integer> fields) {
+        return new MockMultipartFile("mapping", "mapping.json", "application/json", json.writeValueAsBytes(fields));
     }
 
     @Test

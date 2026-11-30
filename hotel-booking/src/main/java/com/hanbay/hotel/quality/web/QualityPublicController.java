@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("${api.prefix:/api/v1}/quality")
 @RequiredArgsConstructor
 public class QualityPublicController {
+    private static final String SURVEY_HEADER = "X-Quality-Survey-Token";
     private final QualityIngestionService ingestion;
 
     @PostMapping(value = "/webhooks/{source}", consumes = MediaType.APPLICATION_JSON_VALUE)
@@ -40,11 +41,22 @@ public class QualityPublicController {
         return privateResponse(ApiResponse.success(ingestion.survey(token)));
     }
 
+    @GetMapping("/public/surveys")
+    public ResponseEntity<ApiResponse<SurveyForm>> surveyWithHeader(@RequestHeader(SURVEY_HEADER) String token) {
+        return survey(token);
+    }
+
     @PostMapping("/public/surveys/{token}")
     public ResponseEntity<ApiResponse<Void>> submit(
             @PathVariable String token, @Valid @RequestBody SurveySubmission request) {
         ingestion.submitSurvey(token, request);
         return privateResponse(ApiResponse.success("Cảm ơn bạn đã gửi đánh giá", null));
+    }
+
+    @PostMapping("/public/surveys")
+    public ResponseEntity<ApiResponse<Void>> submitWithHeader(
+            @RequestHeader(SURVEY_HEADER) String token, @Valid @RequestBody SurveySubmission request) {
+        return submit(token, request);
     }
 
     private static <T> ResponseEntity<T> privateResponse(T response) {

@@ -145,3 +145,19 @@ dài một lần. Xem báo cáo Phase 1 để biết điều kiện đo và gi�
 
 Compose, cấu hình Spring, observability và tài liệu vận hành toàn module thuộc
 Phase 6. `seed_from_vlsp.py` thuộc Phase 4, chưa triển khai tại đây.
+
+## Dữ liệu demo Quality
+
+`scripts.seed_from_vlsp` đọc nhãn của split train từ snapshot đã ghim và tạo
+câu tiếng Việt theo mẫu. CSV sinh ra có mã nguồn ổn định, ngày rải ngẫu nhiên
+trong sáu tháng và không chứa nhận xét gốc từ dataset.
+
+```sh
+.venv/bin/python -m scripts.download_dataset
+.venv/bin/python -m scripts.seed_from_vlsp --output /tmp/quality-demo.csv
+```
+
+Có thể dùng trang `/quality/import` hoặc chỉ định `--api-url http://localhost:8080/api/v1`
+và đặt `QUALITY_SEED_TOKEN` trong môi trường với token của QM_ADMIN/QM_MANAGER.
+Mặc định tạo 500 dòng. Chạy với cùng mẫu sẽ bỏ qua mã đã tồn tại. Worker cần
+`QUALITY_ENABLED=true` và ABSA sẵn sàng để phân tích các review sau khi nhập.

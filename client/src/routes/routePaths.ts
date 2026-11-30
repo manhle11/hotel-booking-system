@@ -15,6 +15,7 @@ export const ROUTE_PATHS = {
   guestRegister: '/register',
   profile: '/account/profile',
   guestBookings: '/account/bookings',
+  qualityImport: '/quality/import',
   forgotPassword: '/forgot-password',
   resetPassword: '/reset-password',
   addOnServices: '/add-on-services',

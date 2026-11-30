@@ -44,7 +44,7 @@ class QualityRoomCatalogResetIntegrationTest {
     @BeforeEach
     void emptyQuality() throws Exception {
         jdbc.execute(
-                "TRUNCATE qm_notification_outbox, qm_survey_token, qm_ticket_event, qm_ticket, qm_review_aspect, qm_review");
+                "TRUNCATE qm_survey_invitation, qm_notification_outbox, qm_survey_token, qm_ticket_event, qm_ticket, qm_review_aspect, qm_review");
         jdbc.execute("REFRESH MATERIALIZED VIEW mv_qm_aspect_daily");
         execute(script);
     }
@@ -74,7 +74,7 @@ class QualityRoomCatalogResetIntegrationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"review", "ticket", "survey"})
+    @ValueSource(strings = {"review", "ticket", "survey", "invitation"})
     void existingQualityBlocksResetAndPreservesAllBusinessData(String fixture) {
         UUID roomType = jdbc.queryForObject("SELECT id FROM room_types ORDER BY id LIMIT 1", UUID.class);
         UUID booking = jdbc.queryForObject(
@@ -115,6 +115,7 @@ class QualityRoomCatalogResetIntegrationTest {
                     """,
                     "a".repeat(64),
                     booking);
+            case "invitation" -> jdbc.update("INSERT INTO qm_survey_invitation(booking_id) VALUES (?)", booking);
             default -> throw new IllegalArgumentException(fixture);
         }
         List<String> tables = List.of(
@@ -126,6 +127,7 @@ class QualityRoomCatalogResetIntegrationTest {
                 "qm_ticket",
                 "qm_ticket_event",
                 "qm_survey_token",
+                "qm_survey_invitation",
                 "mv_qm_aspect_daily");
         var before = snapshot(tables);
         assertThatThrownBy(() -> execute(script))

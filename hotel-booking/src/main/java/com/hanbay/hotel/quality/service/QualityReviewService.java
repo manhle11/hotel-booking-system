@@ -174,7 +174,16 @@ public class QualityReviewService {
         if (clean.length() > 16000) throw QualityException.invalid("Nhận xét sau khi che thông tin vượt 16.000 ký tự");
         String lang = request.lang() == null ? "vi" : request.lang();
         if (!lang.matches("[a-z]{2}(?:-[A-Z]{2})?")) throw QualityException.invalid("Ngôn ngữ không hợp lệ");
-        var now = Timestamp.from(clock.instant());
+        var instant = clock.instant();
+        LocalDate today = LocalDate.ofInstant(instant, clock.getZone());
+        LocalDate date = request.reviewDate();
+        if (date != null && (date.getYear() < 1900 || date.isAfter(today))) {
+            throw QualityException.invalid("Ngày đánh giá không hợp lệ");
+        }
+        var now = Timestamp.from(instant);
+        var created = date == null || date.equals(today)
+                ? now
+                : Timestamp.from(date.atStartOfDay(clock.getZone()).toInstant());
         var p = new MapSqlParameterSource()
                 .addValue("source", source.name())
                 .addValue("external", request.externalId())
@@ -185,13 +194,14 @@ public class QualityReviewService {
                 .addValue("rating", request.rating())
                 .addValue("lang", lang)
                 .addValue("text", clean)
+                .addValue("created", created)
                 .addValue("now", now);
         var ids = store.jdbc()
                 .query(
                         """
                 INSERT INTO qm_review(source,external_id,booking_id,room_id,room_no,stay_date,rating,lang,text_clean,
                     created_at,updated_at,next_attempt_at)
-                VALUES (:source,:external,:booking,:room,:number,:stay,:rating,:lang,:text,:now,:now,:now)
+                VALUES (:source,:external,:booking,:room,:number,:stay,:rating,:lang,:text,:created,:now,:now)
                 ON CONFLICT (source,external_id) DO NOTHING RETURNING id
                 """,
                         p,

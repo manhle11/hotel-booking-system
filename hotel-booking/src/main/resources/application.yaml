@@ -167,3 +167,7 @@ quality:
     from: ${QUALITY_NOTIFICATIONS_FROM:${MAIL_FROM:onboarding@resend.dev}}
   webhook:
     secret: ${QUALITY_WEBHOOK_SECRET:}
+  surveys:
+    enabled: ${QUALITY_SURVEY_ENABLED:false}
+    frontend-url: ${QUALITY_SURVEY_FRONTEND_URL:http://localhost:5173}
+    signing-key: ${QUALITY_SURVEY_SIGNING_KEY:}

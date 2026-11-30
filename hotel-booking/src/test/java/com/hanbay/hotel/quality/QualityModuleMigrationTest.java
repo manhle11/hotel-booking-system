@@ -64,7 +64,8 @@ class QualityModuleMigrationTest {
                 "qm_ticket",
                 "qm_ticket_event",
                 "qm_survey_token",
-                "qm_notification_outbox");
+                "qm_notification_outbox",
+                "qm_survey_invitation");
         assertThat(jdbc.queryForList(
                         "SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename LIKE 'qm_%'",
                         String.class))
@@ -140,7 +141,7 @@ class QualityModuleMigrationTest {
         var before = snapshots(old, tables);
         var checksums = old.queryForList("SELECT version, checksum FROM flyway_schema_history ORDER BY installed_rank");
         var migration = flyway(url, null);
-        assertThat(migration.migrate().migrationsExecuted).isEqualTo(3);
+        assertThat(migration.migrate().migrationsExecuted).isEqualTo(4);
         assertThat(snapshots(old, tables)).isEqualTo(before);
         assertThat(old.queryForList(
                         "SELECT version, checksum FROM flyway_schema_history WHERE version <= ? ORDER BY installed_rank",

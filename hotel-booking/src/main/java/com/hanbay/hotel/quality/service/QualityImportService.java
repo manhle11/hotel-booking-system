@@ -14,6 +14,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -36,70 +37,136 @@ public class QualityImportService {
     private static final int MAX_ROWS = 1000;
     private static final int MAX_BYTES = 1024 * 1024;
     private static final int MAX_COLUMNS = 32;
+    private static final Map<String, String> ALIASES = Map.ofEntries(
+            Map.entry("review", "text"),
+            Map.entry("nhận xét", "text"),
+            Map.entry("stars", "rating"),
+            Map.entry("số sao", "rating"),
+            Map.entry("date", "review_date"),
+            Map.entry("ngày", "review_date"),
+            Map.entry("nguồn", "source"));
+    private static final List<String> FIELDS = List.of(
+            "text", "rating", "review_date", "source", "stay_date", "external_id", "room_no", "lang", "guest_name");
+
     private final QualityAccess access;
     private final QualityReviewService reviews;
+    private final QualityTextSanitizer sanitizer;
 
     public record ImportResult(int processed) {}
 
+    public record ImportPreview(List<String> columns, int rows, Map<String, Integer> suggestedMapping) {}
+
+    private record SheetData(List<String> headers, List<List<String>> rows) {}
+
+    private record Upload(SheetData data, String hash) {}
+
+    public ImportPreview preview(MultipartFile file) {
+        requireImportAccess();
+        SheetData data = read(file).data();
+        var columns = data.headers().stream().map(sanitizer::clean).toList();
+        return new ImportPreview(columns, data.rows().size(), suggested(data.headers(), true));
+    }
+
     @Transactional
-    public ImportResult importFile(MultipartFile file) {
+    public ImportResult importFile(MultipartFile file, Map<String, Integer> requestedMapping) {
+        requireImportAccess();
+        Upload upload = read(file);
+        var sheet = upload.data();
+        var mapping = requestedMapping == null ? suggested(sheet.headers(), false) : requestedMapping;
+        validateMapping(mapping, sheet.headers().size());
+        for (int i = 0; i < sheet.rows().size(); i++) {
+            try {
+                importRow(sheet.rows().get(i), mapping, upload.hash() + "-" + (i + 1));
+            } catch (QualityException | IllegalArgumentException | DateTimeParseException exception) {
+                throw QualityException.invalid("Dữ liệu không hợp lệ tại bản ghi " + (i + 1));
+            }
+        }
+        return new ImportResult(sheet.rows().size());
+    }
+
+    private void requireImportAccess() {
         if (!access.require().global()) throw QualityException.forbidden();
+    }
+
+    private static Upload read(MultipartFile file) {
         if (file.isEmpty() || file.getSize() > MAX_BYTES)
             throw QualityException.invalid("Tệp phải từ 1 byte đến 1 MiB");
         String name = file.getOriginalFilename();
         if (name == null) throw QualityException.invalid("Cần tệp CSV, XLS hoặc XLSX");
         name = name.toLowerCase(Locale.ROOT);
-        List<Map<String, String>> rows;
-        byte[] bytes;
         try {
-            bytes = file.getBytes();
-            if (name.endsWith(".csv")) rows = csv(bytes);
-            else if (name.endsWith(".xlsx") || name.endsWith(".xls")) rows = excel(bytes);
+            byte[] bytes = file.getBytes();
+            SheetData data;
+            if (name.endsWith(".csv")) data = csv(bytes);
+            else if (name.endsWith(".xlsx") || name.endsWith(".xls")) data = excel(bytes);
             else throw QualityException.invalid("Cần tệp CSV, XLS hoặc XLSX");
+            if (data.rows().isEmpty()) throw QualityException.invalid("Tệp chưa có dữ liệu đánh giá");
+            return new Upload(data, QualityIngestionService.sha256(bytes));
         } catch (IOException | UncheckedIOException | IllegalArgumentException exception) {
             throw QualityException.invalid("Không đọc được tệp đánh giá");
         }
-        if (rows.isEmpty()) throw QualityException.invalid("Tệp chưa có dữ liệu đánh giá");
-        String fileHash = QualityIngestionService.sha256(bytes);
-        for (int i = 0; i < rows.size(); i++) {
-            try {
-                importRow(rows.get(i), fileHash + "-" + (i + 1));
-            } catch (QualityException | IllegalArgumentException | DateTimeParseException exception) {
-                throw QualityException.invalid("Dữ liệu không hợp lệ tại bản ghi " + (i + 1));
-            }
-        }
-        return new ImportResult(rows.size());
     }
 
-    private void importRow(Map<String, String> row, String defaultId) {
-        String sourceName = value(row, "source");
+    private static Map<String, Integer> suggested(List<String> headers, boolean aliases) {
+        Map<String, Integer> mapping = new LinkedHashMap<>();
+        for (int i = 0; i < headers.size(); i++) {
+            String name = headers.get(i);
+            if (FIELDS.contains(name)) mapping.put(name, i);
+        }
+        if (aliases) {
+            for (int i = 0; i < headers.size(); i++) {
+                String name = headers.get(i).toLowerCase(Locale.ROOT);
+                String field = ALIASES.getOrDefault(name, name);
+                if (FIELDS.contains(field)) mapping.putIfAbsent(field, i);
+            }
+        }
+        return mapping;
+    }
+
+    private static void validateMapping(Map<String, Integer> mapping, int width) {
+        var indices = new HashSet<Integer>();
+        if ((!mapping.containsKey("text") && !mapping.containsKey("rating"))
+                || mapping.entrySet().stream()
+                        .anyMatch(entry -> !FIELDS.contains(entry.getKey())
+                                || entry.getValue() == null
+                                || entry.getValue() < 0
+                                || entry.getValue() >= width
+                                || !indices.add(entry.getValue()))) {
+            throw QualityException.invalid("Hãy chọn cột nhận xét hoặc số sao. Mỗi cột chỉ được dùng một lần.");
+        }
+    }
+
+    private void importRow(List<String> row, Map<String, Integer> mapping, String defaultId) {
+        String sourceName = value(row, mapping, "source");
         Source source = sourceName == null ? Source.CSV : Source.valueOf(sourceName.toUpperCase(Locale.ROOT));
         if (source == Source.SURVEY || source == Source.PMS_REVIEW)
             throw QualityException.invalid("Nguồn nhập không hợp lệ");
-        String date = value(row, "stay_date");
-        String rating = value(row, "rating");
-        String id = value(row, "external_id");
+        String stayDate = value(row, mapping, "stay_date");
+        String reviewDate = value(row, mapping, "review_date");
+        String rating = value(row, mapping, "rating");
+        String id = value(row, mapping, "external_id");
         reviews.createInternal(
                 new CreateReview(
                         null,
                         id == null ? defaultId : id,
                         null,
                         null,
-                        value(row, "room_no"),
-                        date == null ? null : LocalDate.parse(date),
+                        value(row, mapping, "room_no"),
+                        stayDate == null ? null : LocalDate.parse(stayDate),
                         rating == null ? null : Integer.valueOf(rating),
-                        value(row, "lang"),
-                        value(row, "text"),
-                        value(row, "guest_name")),
+                        value(row, mapping, "lang"),
+                        value(row, mapping, "text"),
+                        value(row, mapping, "guest_name"),
+                        reviewDate == null ? null : LocalDate.parse(reviewDate)),
                 source);
     }
 
-    private static String value(Map<String, String> row, String key) {
-        String value = row.get(key);
-        return value == null || value.isBlank() ? null : value.strip();
+    private static String value(List<String> row, Map<String, Integer> mapping, String key) {
+        var index = mapping.get(key);
+        return index == null || row.get(index).isBlank() ? null : row.get(index).strip();
     }
 
-    private static List<Map<String, String>> csv(byte[] bytes) throws IOException {
+    private static SheetData csv(byte[] bytes) throws IOException {
         var decoder = StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT);
         var format = CSVFormat.DEFAULT
                 .builder()
@@ -112,21 +179,23 @@ public class QualityImportService {
             int first = reader.read();
             if (first != -1 && first != 0xFEFF) reader.unread(first);
             try (var parser = format.parse(reader)) {
-                validateHeader(parser.getHeaderNames());
-                List<Map<String, String>> rows = new ArrayList<>();
+                var headers = parser.getHeaderNames();
+                validateHeader(headers);
+                List<List<String>> rows = new ArrayList<>();
                 for (var record : parser) {
                     if (rows.size() == MAX_ROWS || !record.isConsistent()) {
                         throw QualityException.invalid("Tệp chỉ hỗ trợ tối đa 1.000 bản ghi có đủ cột");
                     }
-                    rows.add(record.toMap());
+                    rows.add(record.toList());
                 }
-                return rows;
+                return new SheetData(headers, rows);
             }
         }
     }
 
-    private static List<Map<String, String>> excel(byte[] bytes) throws IOException {
+    private static SheetData excel(byte[] bytes) throws IOException {
         try (var workbook = WorkbookFactory.create(new ByteArrayInputStream(bytes))) {
+            if (workbook.getNumberOfSheets() == 0) throw QualityException.invalid("Tệp Excel chưa có bảng tính");
             var sheet = workbook.getSheetAt(0);
             var headerRow = sheet.getRow(0);
             if (headerRow == null || sheet.getLastRowNum() > MAX_ROWS || headerRow.getLastCellNum() > MAX_COLUMNS) {
@@ -138,18 +207,16 @@ public class QualityImportService {
                 headers.add(cellText(headerRow.getCell(i), formatter).strip());
             }
             validateHeader(headers);
-            List<Map<String, String>> rows = new ArrayList<>();
+            List<List<String>> rows = new ArrayList<>();
             for (int rowIndex = 1; rowIndex <= sheet.getLastRowNum(); rowIndex++) {
                 var row = sheet.getRow(rowIndex);
                 if (row == null) continue;
                 if (row.getLastCellNum() > headers.size()) throw QualityException.invalid("Dữ liệu vượt số cột");
-                Map<String, String> values = new LinkedHashMap<>();
-                for (int i = 0; i < headers.size(); i++) {
-                    values.put(headers.get(i), cellText(row.getCell(i), formatter));
-                }
-                if (values.values().stream().anyMatch(value -> !value.isBlank())) rows.add(values);
+                List<String> values = new ArrayList<>();
+                for (int i = 0; i < headers.size(); i++) values.add(cellText(row.getCell(i), formatter));
+                if (values.stream().anyMatch(value -> !value.isBlank())) rows.add(values);
             }
-            return rows;
+            return new SheetData(headers, rows);
         }
     }
 
@@ -165,11 +232,11 @@ public class QualityImportService {
     }
 
     private static void validateHeader(List<String> headers) {
-        if (headers.size() > MAX_COLUMNS
-                || headers.stream().anyMatch(String::isBlank)
-                || headers.stream().distinct().count() != headers.size()
-                || !headers.contains("text") && !headers.contains("rating")) {
-            throw QualityException.invalid("Tiêu đề tệp cần cột text hoặc rating và mỗi cột có tên riêng");
+        if (headers.isEmpty()
+                || headers.size() > MAX_COLUMNS
+                || headers.stream().anyMatch(header -> header.isBlank() || header.length() > 150)
+                || headers.stream().distinct().count() != headers.size()) {
+            throw QualityException.invalid("Tệp cần hàng tiêu đề, tối đa 32 cột có tên riêng");
         }
     }
 }

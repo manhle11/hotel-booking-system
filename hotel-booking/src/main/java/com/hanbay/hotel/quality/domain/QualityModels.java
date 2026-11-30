@@ -22,6 +22,7 @@ public final class QualityModels {
         GOOGLE,
         SURVEY,
         FACEBOOK,
+        ZALO,
         MANUAL,
         CSV,
         PMS_REVIEW

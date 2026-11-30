@@ -251,3 +251,60 @@ Lượt bàn giao chạy bằng Maven `clean verify` với các cờ
 coverage tại `hotel-booking/target/site/jacoco/index.html`. Toàn bộ migration
 trong bộ test chạy trên cơ sở dữ liệu tạm. Kiểm thử SMTP dùng mock, còn kiểm
 thử tải đo API qua MockMvc trên dữ liệu mẫu.
+
+## 30/11/2026 — Phase 4
+
+Backend Phase 3 đã được push tại commit `67fb7ae` trên nhánh
+`feat/quality-management`. Phase 4 tích hợp nguồn review như sau.
+
+- Migration `V202611302000` thêm nguồn ZALO và hàng đợi mời khảo sát.
+  Trigger theo dõi booking chuyển sang `CHECKED_OUT` trong cùng transaction.
+  Cả trả phòng thường và trả phòng sớm đi qua cùng điểm tích hợp. Mỗi booking
+  có một mục trong outbox. Job SMTP có lease, retry và chỉ lưu hash của token.
+- Bật gửi email bằng `QUALITY_SURVEY_ENABLED=true`, đặt
+  `QUALITY_SURVEY_FRONTEND_URL` là URL frontend và
+  `QUALITY_SURVEY_SIGNING_KEY` là khóa bí mật ít nhất 32 byte. Sử dụng SMTP
+  hiện có và `QUALITY_NOTIFICATIONS_FROM`. Email ưu tiên khách chính, sau đó
+  người liên hệ của đơn hoặc tài khoản khách đặt phòng. Mục hết hạn hoặc thiếu
+  địa chỉ nhận được đánh dấu `SKIPPED`. Giữ ổn định khóa trong thời gian hàng
+  đợi còn xử lý vì job cần tái tạo cùng URL khi retry.
+- Link khảo sát có hiệu lực bảy ngày và dùng được một lần. Trang công khai
+  `/s/#<token>` hỗ trợ tiếng Việt và tiếng Anh. Token trong fragment tránh
+  đưa token vào đường dẫn HTTP của trang. Frontend gửi token qua header
+  `X-Quality-Survey-Token` đến `/api/v1/quality/public/surveys`. API dạng
+  `/public/surveys/{token}` của Phase 3 vẫn tương thích.
+- Trang `/quality/import` dành cho QM_ADMIN/QM_MANAGER. API preview nhận
+  multipart `file`, trả tên cột đã che, số dòng và gợi ý ánh xạ. API import
+  nhận thêm part JSON `mapping` gồm khóa nghiệp vụ và chỉ số cột bắt đầu từ 0.
+  Ví dụ `{"text":0,"rating":1,"review_date":2,"source":3}`. Giữ tương thích tệp
+  theo tiêu đề chuẩn. `review_date` là ngày dùng để thống kê, `stay_date` là
+  ngày lưu trú. Một dòng không hợp lệ làm rollback cả tệp.
+- Adapter webhook tổng quát nhận Facebook, Zalo, Agoda, Google và OTA_BOOKING.
+  HMAC-SHA256 của tên nguồn, byte LF và body nguyên gốc giữ như Phase 3.
+  Adapter gửi JSON với `externalId` ổn định và có thể gửi `reviewDate` ISO.
+  Tên nguồn và mã đánh giá là khóa chống trùng.
+- `absa-service/scripts/seed_from_vlsp.py` lấy mẫu nhãn từ split train của
+  snapshot VLSP đã ghim checksum. Nội dung demo là tiếng Việt tổng hợp từ
+  nhãn, tránh đưa nguyên văn nhận xét gốc vào cơ sở dữ liệu và dashboard.
+  Ngày trải ngẫu nhiên trong sáu tháng, mã ổn định để chạy lại. Có thể xuất
+  CSV hoặc nạp thẳng bằng API với token từ `QUALITY_SEED_TOKEN`.
+  [Nguồn dataset VLSP](https://huggingface.co/datasets/visolex/VLSP2018-ABSA-Hotel).
+
+### Kiểm thử
+
+| Hạng mục | Kết quả |
+| --- | --- |
+| Backend `clean verify` | 1.183/1.183 test, gồm Playwright đặt phòng, gán phòng và đánh giá. Đóng gói, Spotless và ngưỡng JaCoCo đều pass. |
+| Quality API | 14 test tích hợp, gồm gửi lại cùng link khi lỗi SMTP, token một lần, xác thực webhook Zalo, import theo ánh xạ và nạp lại 500 review lịch sử. |
+| Hồi quy reset catalog sau khi bảo vệ outbox khảo sát | 14/14 test pass, gồm ca chặn reset khi mới có lời mời trong hàng đợi. |
+| Coverage Java package `quality` | 90,68% line coverage (1.499/1.653). |
+| Frontend | 536/536 test, format check, lint và build pass. |
+| ABSA và script seed | 44/44 test với model đã ghim chạy offline. Sinh 500 mã riêng, trải trên 177 ngày từ 30/05 đến 30/11/2026. |
+
+Luồng checkout thật trong Testcontainers kiểm tra outbox được ghi cùng
+transaction và rollback khi checkout thất bại. SMTP dùng mock, webhook dùng
+dữ liệu kiểm thử tự ký. Dữ liệu demo được sinh ra tệp tạm, kiểm thử API nạp
+500 dòng riêng trong Testcontainers. Log Maven tại
+`/private/tmp/quality-phase4-full-verify.log`. Surefire có cảnh báo timeout
+khi đóng JVM sau khi toàn bộ JUnit đã kết thúc. Maven vẫn hoàn tất đóng gói
+và trả exit 0.

@@ -21,7 +21,8 @@ public final class QualityRequests {
             @Min(1) @Max(5) Integer rating,
             @Size(max = 15) String lang,
             @Size(max = 16000) String text,
-            @Size(max = 150) String guestName) {
+            @Size(max = 150) String guestName,
+            LocalDate reviewDate) {
         @Override
         public String toString() {
             return "CreateReview[source=" + source + "]";

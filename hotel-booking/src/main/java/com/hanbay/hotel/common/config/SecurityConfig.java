@@ -75,10 +75,14 @@ public class SecurityConfig {
                         .hasRole("ADMIN")
                         .requestMatchers("/api/v1/users/me")
                         .authenticated()
-                        .requestMatchers(HttpMethod.GET, apiPrefix + "/quality/public/surveys/*")
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                apiPrefix + "/quality/public/surveys",
+                                apiPrefix + "/quality/public/surveys/*")
                         .permitAll()
                         .requestMatchers(
                                 HttpMethod.POST,
+                                apiPrefix + "/quality/public/surveys",
                                 apiPrefix + "/quality/public/surveys/*",
                                 apiPrefix + "/quality/webhooks/*")
                         .permitAll()

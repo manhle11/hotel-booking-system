@@ -44,7 +44,7 @@ public class QualityIngestionService {
         } catch (IllegalArgumentException exception) {
             throw QualityException.invalid("Nguồn webhook không hợp lệ");
         }
-        if (!List.of(Source.OTA_BOOKING, Source.AGODA, Source.GOOGLE, Source.FACEBOOK)
+        if (!List.of(Source.OTA_BOOKING, Source.AGODA, Source.GOOGLE, Source.FACEBOOK, Source.ZALO)
                 .contains(source)) {
             throw QualityException.invalid("Nguồn webhook không hợp lệ");
         }
@@ -101,6 +101,7 @@ public class QualityIngestionService {
                         submission.rating(),
                         submission.lang(),
                         submission.text(),
+                        null,
                         null),
                 Source.SURVEY);
         store.jdbc()
@@ -119,11 +120,18 @@ public class QualityIngestionService {
                 .jdbc()
                 .query(
                         """
-                SELECT b.id, b.check_out_date FROM qm_survey_token t JOIN bookings b ON b.id=t.booking_id
+                SELECT b.id, COALESCE((b.checked_out_at AT TIME ZONE :zone)::date, b.check_out_date)
+                FROM qm_survey_token t JOIN bookings b ON b.id=t.booking_id
                 WHERE t.token_hash=:hash AND t.expires_at>:now AND t.used_at IS NULL AND b.status='CHECKED_OUT'
                 """
                                 + (lock ? " FOR UPDATE OF t" : ""),
-                        Map.of("hash", hash, "now", Timestamp.from(now)),
+                        Map.of(
+                                "hash",
+                                hash,
+                                "now",
+                                Timestamp.from(now),
+                                "zone",
+                                clock.getZone().getId()),
                         (rs, i) ->
                                 new SurveyBooking(rs.getObject(1, UUID.class), rs.getObject(2, LocalDate.class), now))
                 .stream()
