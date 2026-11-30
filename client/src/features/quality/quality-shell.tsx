@@ -4,13 +4,7 @@ import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../authentication/providers/auth-context';
 import { ROUTE_PATHS } from '../../routes/routePaths';
 import { ApiClientError } from '../../types/api';
-import {
-  canManageQuality,
-  canViewQuality,
-  qualityError,
-  useQualityScope,
-  type QualityScope,
-} from './quality-data';
+import { canManageQuality, qualityError, useQualityScope, type QualityScope } from './quality-data';
 import { qualitySearch, useQualitySearch } from './quality-search';
 import './quality-workspace.css';
 
@@ -21,34 +15,52 @@ export function QualityShell() {
     !roles.includes('ADMIN');
   const current = useQualityScope(isStaff, session?.user?.id);
   const location = useLocation();
-  const { period } = useQualitySearch();
+  const { period, params } = useQualitySearch();
   if (isStaff && current.isPending)
     return <Skeleton active aria-label="Đang tải quyền chất lượng" />;
-  if (
-    !isStaff ||
-    (current.error instanceof ApiClientError && current.error.status === 403) ||
-    (current.isSuccess && !canViewQuality(current.data))
-  ) {
+  if (!isStaff || (current.error instanceof ApiClientError && current.error.status === 403)) {
     return <Alert showIcon type="warning" title="Bạn chưa có quyền xem dữ liệu chất lượng." />;
   }
   if (current.isError || !current.data)
     return <QualityLoadError error={current.error} retry={current.refetch} />;
-  const search = `?${qualitySearch(period)}`;
+  const currentScope: QualityScope = current.data;
+  const staffOnly = currentScope.role === 'QM_STAFF';
+  const isAdmin = currentScope.role === 'QM_ADMIN';
+  const canImport = canManageQuality(currentScope);
+  const pathname = location.pathname;
+  const isTicket =
+    pathname === ROUTE_PATHS.qualityTickets ||
+    pathname.startsWith(ROUTE_PATHS.qualityTickets + '/');
+  const blocked =
+    (staffOnly && !isTicket) ||
+    (pathname === ROUTE_PATHS.qualityImport && !canImport) ||
+    (pathname === ROUTE_PATHS.qualitySettings && !isAdmin);
+  const search = params.has('from') || params.has('to') ? `?${qualitySearch(period)}` : '';
+  const pages = [
+    { path: ROUTE_PATHS.quality, label: 'Tổng quan', visible: !staffOnly, end: true },
+    { path: ROUTE_PATHS.qualityReviews, label: 'Hộp thư review', visible: !staffOnly },
+    { path: ROUTE_PATHS.qualityTickets, label: 'Ticket', visible: true },
+    { path: ROUTE_PATHS.qualityAspects, label: 'Khía cạnh', visible: !staffOnly },
+    { path: ROUTE_PATHS.qualityRooms, label: 'Theo phòng', visible: !staffOnly },
+    { path: ROUTE_PATHS.qualityReports, label: 'Báo cáo', visible: !staffOnly },
+    { path: ROUTE_PATHS.qualitySettings, label: 'Cài đặt', visible: isAdmin },
+    { path: ROUTE_PATHS.qualityImport, label: 'Nhập từ tệp', visible: canImport },
+  ];
   return (
     <div className="qm-workspace">
       <nav className="qm-nav" aria-label="Quản lý chất lượng">
-        <NavLink to={{ pathname: ROUTE_PATHS.quality, search }} end>
-          Tổng quan
-        </NavLink>
-        <NavLink to={{ pathname: ROUTE_PATHS.qualityReviews, search }}>Hộp thư review</NavLink>
-        {canManageQuality(current.data) && (
-          <NavLink to={{ pathname: ROUTE_PATHS.qualityImport, search }}>Nhập từ tệp</NavLink>
-        )}
+        {pages
+          .filter((page) => page.visible)
+          .map(({ path, label, end }) => (
+            <NavLink key={path} to={{ pathname: path, search }} end={end}>
+              {label}
+            </NavLink>
+          ))}
       </nav>
-      {location.pathname === ROUTE_PATHS.qualityImport && !canManageQuality(current.data) ? (
-        <Alert showIcon type="warning" title="Bạn chưa có quyền nhập review từ tệp." />
+      {blocked ? (
+        <Alert showIcon type="warning" title="Bạn chưa có quyền truy cập màn hình này." />
       ) : (
-        <Outlet context={current.data satisfies QualityScope} />
+        <Outlet context={currentScope} />
       )}
     </div>
   );

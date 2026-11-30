@@ -369,3 +369,55 @@ Phase 4 đã được push tại commit `28ba580` trên nhánh `feat/quality-man
 
 Phạm vi bàn giao gồm hai màn hình đầu cùng drawer. Màn quản lý ticket và
 trang chi tiết khía cạnh đầy đủ sẽ thực hiện sau khi duyệt giao diện theo PLAN.
+
+## 30/11/2026 — Phase 5 sau CHECKPOINT 3
+
+Người dùng đã duyệt để tiếp tục. Hai màn hình đầu và ảnh duyệt đã được push lên
+`origin/feat/quality-management` ở commit `5c8d637`.
+
+- Ticket có Kanban và bảng, bộ lọc ngày và bộ phận, SLA cập nhật mỗi 30 giây
+  và cảnh báo khi còn dưới 4 giờ. Trang chi tiết có review gốc, phân công,
+  nguyên nhân, biện pháp khắc phục, bình luận và nhật ký. API kiểm tra quyền
+  theo từng ticket, phiên bản khi ghi và hai trường bắt buộc khi chuyển sang
+  `RESOLVED`.
+  `QM_STAFF` vào thẳng danh sách ticket được giao từ menu PMS.
+- Chi tiết khía cạnh có phân bố cảm xúc, xu hướng tuần, review liên quan và
+  thứ hạng phòng theo số lần được nhắc. Điểm trước và sau xử lý lấy từ nhãn
+  trong hai cửa sổ 30 ngày quanh ngày giải quyết. Bỏ qua chính ngày giải quyết
+  và hiển thị trạng thái thiếu dữ liệu khi một bên chưa có nhãn.
+- Chất lượng theo phòng hiển thị lưới theo tầng và gắn cờ nếu có từ ba review
+  phàn nàn trong 30 ngày gần nhất. Báo cáo tuần và tháng dùng cùng khoảng
+  ngày cho bản xem trước và tệp PDF/Excel.
+- `QM_ADMIN` chỉnh tên và bộ phận của khía cạnh, cờ critical và active,
+  cấu hình luật và xem số lần khớp trong 30 ngày qua bằng nhãn hiện tại,
+  trước khi gộp cảnh báo trùng. Có trạng thái và phiên bản ABSA. Email có
+  công tắc được lưu trong DB, tạm dừng gửi nhưng giữ hàng đợi và vẫn phụ
+  thuộc cấu hình SMTP ở máy chủ. Zalo OA hiển thị trạng thái chưa kết nối
+  theo phạm vi stub của PLAN.
+- Khảo sát công khai có gợi ý theo chủ đề tiếng Việt và tiếng Anh, số sao,
+  nhận xét tự do và xác nhận sau khi gửi. Luồng dùng lại token một lần của
+  Phase 4.
+
+### Kiểm thử
+
+- Playwright dùng 500 review seed và PostgreSQL Testcontainers. Kịch bản tạo
+  review, chờ phân tích và ticket tự động, mở ticket từ review, kiểm tra hai
+  trường bắt buộc, lưu bằng Enter ở chiều rộng 390 px và đăng bình luận.
+  Kịch bản cũng chuyển chế độ xem bảng, mở các màn hình mới, tải Excel, xem
+  trước luật cảnh báo và gửi khảo sát sau khi đổi giữa hai ngôn ngữ.
+- Kiểm thử tích hợp đối chiếu điểm khía cạnh trước và sau xử lý, quyền xem
+  nhân sự, bộ lọc ticket, lịch sử phân công, giới hạn quản trị và việc giữ
+  hàng đợi khi tạm dừng email. API tổng quan và xu hướng cho 50.000 review
+  mất 213,51 ms trong lượt kiểm thử hồi quy local.
+- Hai dịch vụ được xác minh tại local. Playwright dùng ABSA mô phỏng qua
+  WireMock. Bộ kiểm thử ABSA chạy model thật đã ghim và đạt 44/44.
+- Maven `clean verify` với Testcontainers và bốn bộ Playwright Quality,
+  booking, gán phòng và review đạt 1.189/1.189 bài kiểm thử, không bỏ qua.
+  Đóng gói và Spotless thành công. JaCoCo Quality đạt 92,07% line coverage
+  (1.754/1.905). Surefire ghi thông báo dừng JVM sau thời hạn 30 giây
+  trong lúc kết thúc. Maven trả mã 0 và báo `BUILD SUCCESS`.
+- Frontend đạt 542/542 bài kiểm thử ở 82 tệp. Build, ESLint và Prettier
+  đều thành công.
+- Các cặp màu chữ chính, chữ phụ, liên kết và nhãn trạng thái mới đã đo từ
+  5,92:1 đến 15,18:1. Kiểm thử bàn phím và mobile đã chạy. Kiểm toán WCAG AA
+  toàn ứng dụng và demo staging vẫn chưa thực hiện.

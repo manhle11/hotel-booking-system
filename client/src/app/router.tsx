@@ -173,6 +173,61 @@ export const router = createBrowserRouter([
                 },
               },
               {
+                path: ROUTE_PATHS.qualityTickets,
+                lazy: async () => {
+                  const { QualityTicketsPage } =
+                    await import('@features/quality/quality-tickets-page');
+                  return { Component: QualityTicketsPage };
+                },
+              },
+              {
+                path: `${ROUTE_PATHS.qualityTickets}/:id`,
+                lazy: async () => {
+                  const { QualityTicketDetailPage } =
+                    await import('@features/quality/quality-ticket-detail-page');
+                  return { Component: QualityTicketDetailPage };
+                },
+              },
+              {
+                path: ROUTE_PATHS.qualityAspects,
+                lazy: async () => {
+                  const { QualityAspectPage } =
+                    await import('@features/quality/quality-aspect-page');
+                  return { Component: QualityAspectPage };
+                },
+              },
+              {
+                path: `${ROUTE_PATHS.qualityAspects}/:code`,
+                lazy: async () => {
+                  const { QualityAspectPage } =
+                    await import('@features/quality/quality-aspect-page');
+                  return { Component: QualityAspectPage };
+                },
+              },
+              {
+                path: ROUTE_PATHS.qualityRooms,
+                lazy: async () => {
+                  const { QualityRoomsPage } = await import('@features/quality/quality-rooms-page');
+                  return { Component: QualityRoomsPage };
+                },
+              },
+              {
+                path: ROUTE_PATHS.qualityReports,
+                lazy: async () => {
+                  const { QualityReportsPage } =
+                    await import('@features/quality/quality-reports-page');
+                  return { Component: QualityReportsPage };
+                },
+              },
+              {
+                path: ROUTE_PATHS.qualitySettings,
+                lazy: async () => {
+                  const { QualitySettingsPage } =
+                    await import('@features/quality/quality-settings-page');
+                  return { Component: QualitySettingsPage };
+                },
+              },
+              {
                 path: ROUTE_PATHS.qualityImport,
                 lazy: async () => {
                   const { QualityImportPage } =

@@ -247,6 +247,172 @@ export function useRefreshQuality() {
       queryClient.invalidateQueries({ queryKey: queryKeys.review(id) }),
       queryClient.invalidateQueries({ queryKey: ['quality', 'inbox'] }),
       queryClient.invalidateQueries({ queryKey: ['quality', 'dashboard'] }),
+      queryClient.invalidateQueries({ queryKey: ['quality', 'tickets'] }),
+      queryClient.invalidateQueries({ queryKey: ['quality', 'aspect'] }),
+      queryClient.invalidateQueries({ queryKey: ['quality', 'rooms'] }),
+      queryClient.invalidateQueries({ queryKey: ['quality', 'report'] }),
     ]);
   };
 }
+
+export interface TicketRecord extends Ticket {
+  assigneeId: string | null;
+  rootCause: string | null;
+  actionTaken: string | null;
+  guestReply: string | null;
+  resolvedAt: string | null;
+  version: number;
+}
+
+export type TicketEvent = {
+  id: string;
+  actorId: string | null;
+  type: string;
+  payload: {
+    text?: string;
+    from?: TicketStatus;
+    to?: TicketStatus;
+    rule?: string;
+    previousAssignee?: string | null;
+    assignee?: string | null;
+  };
+  createdAt: string;
+};
+
+export type TicketDetail = {
+  ticket: TicketRecord;
+  review: Review | null;
+  events: TicketEvent[];
+  allowedStatuses: TicketStatus[];
+  staffNames: Record<string, string>;
+};
+
+export type TicketPatch = {
+  version: number;
+  status?: TicketStatus;
+  assigneeId?: string;
+  clearAssignee?: boolean;
+  rootCause?: string;
+  actionTaken?: string;
+};
+
+export type TicketFilters = Period & {
+  status?: TicketStatus;
+  department?: string;
+  page: number;
+  size: number;
+};
+
+export type RoomScore = {
+  roomId: string;
+  roomNo: string;
+  floor: number;
+  pos: number;
+  neg: number;
+  neu: number;
+  score: number | null;
+  complaints30Days: number;
+  needsInspection: boolean;
+};
+
+export type AspectDetail = {
+  aspect: CatalogAspect;
+  trend: Score[];
+  reviews: Review[];
+  rooms: RoomScore[];
+  tickets: TicketRecord[];
+  impact: { ticketId: string; before: number | null; after: number | null }[];
+};
+
+export type ReportType = 'weekly' | 'monthly';
+export type QualityReport = Period & { type: ReportType; overview: Overview; scores: Score[] };
+
+export type RuleType =
+  'LOW_RATING' | 'CRITICAL_NEGATIVE' | 'MULTI_NEGATIVE' | 'FREQUENCY' | 'SCORE_DROP';
+
+export type RuleInput = {
+  code: string;
+  name: string;
+  type: RuleType;
+  params: Record<string, number>;
+  severity: Severity;
+  enabled: boolean;
+};
+
+export type Rule = RuleInput & { id: string };
+export type NotificationPreferences = { emailEnabled: boolean; emailConfigured: boolean };
+
+export const qualityOperations = {
+  tickets: (filters: TicketFilters, signal?: AbortSignal) =>
+    get<PageResponse<TicketRecord>>('/tickets', filters, signal),
+  ticket: (id: string, signal?: AbortSignal) =>
+    get<TicketDetail>(`/tickets/${encodeURIComponent(id)}`, undefined, signal),
+  assignees: (id: string, signal?: AbortSignal) =>
+    get<{ id: string; name: string }[]>(
+      `/tickets/${encodeURIComponent(id)}/assignees`,
+      undefined,
+      signal,
+    ),
+  patchTicket: async (id: string, patch: TicketPatch) =>
+    (await apiClient.patch<ApiResponse<TicketRecord>>(`/quality/tickets/${id}`, patch)).data.data,
+  comment: async (id: string, text: string) =>
+    (await apiClient.post<ApiResponse<TicketEvent[]>>(`/quality/tickets/${id}/comments`, { text }))
+      .data.data,
+  aspect: (code: string, period: Period, signal?: AbortSignal) =>
+    get<AspectDetail>(`/aspects/${encodeURIComponent(code)}`, period, signal),
+  rooms: (period: Period, signal?: AbortSignal) =>
+    get<RoomScore[]>('/rooms/scores', period, signal),
+  report: (type: ReportType, period: Period, signal?: AbortSignal) =>
+    get<QualityReport>('/reports', { type, ...period }, signal),
+  exportReport: async (type: ReportType, period: Period, format: 'pdf' | 'xlsx') =>
+    (
+      await apiClient.get<Blob>('/quality/reports/export', {
+        params: { type, ...period, format },
+        responseType: 'blob',
+      })
+    ).data,
+  settingsAspects: (signal?: AbortSignal) =>
+    get<CatalogAspect[]>('/settings/aspects', undefined, signal),
+  updateAspect: async (aspect: CatalogAspect) => {
+    const { code, label, departmentId, active, critical } = aspect;
+    return (
+      await apiClient.put<ApiResponse<CatalogAspect[]>>('/quality/settings/aspects', [
+        { code, label, departmentId, active, critical },
+      ])
+    ).data.data;
+  },
+  rules: (signal?: AbortSignal) => get<Rule[]>('/settings/alert-rules', undefined, signal),
+  saveRule: async (id: string | undefined, rule: RuleInput) => {
+    const path = '/quality/settings/alert-rules';
+    const result = id
+      ? await apiClient.put<ApiResponse<Rule>>(`${path}/${id}`, rule)
+      : await apiClient.post<ApiResponse<Rule>>(path, rule);
+    return result.data.data;
+  },
+  previewRule: async (rule: RuleInput) =>
+    (
+      await apiClient.post<ApiResponse<Period & { matches: number }>>(
+        '/quality/settings/alert-rules/preview',
+        rule,
+      )
+    ).data.data,
+  notifications: (signal?: AbortSignal) =>
+    get<NotificationPreferences>('/settings/notifications', undefined, signal),
+  updateNotifications: async (emailEnabled: boolean) =>
+    (
+      await apiClient.put<ApiResponse<NotificationPreferences>>('/quality/settings/notifications', {
+        emailEnabled,
+      })
+    ).data.data,
+  modelHealth: (signal?: AbortSignal) =>
+    get<{ available: boolean; modelVersion: string; circuit: string }>(
+      '/settings/health',
+      undefined,
+      signal,
+    ),
+};
+
+export const qualityScoreLabel = (score: number | null) =>
+  score === null ? '—' : new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 }).format(score);
+
+export const qualityDateLabel = (date: string) => date.split('-').reverse().join('/');

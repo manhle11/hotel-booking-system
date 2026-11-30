@@ -139,14 +139,22 @@ public class QualityController {
     @GetMapping("/tickets")
     public ApiResponse<?> tickets(
             @RequestParam(required = false) Status status,
+            @RequestParam(required = false) LocalDate from,
+            @RequestParam(required = false) LocalDate to,
+            @RequestParam(required = false) UUID department,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
-        return ApiResponse.success(tickets.list(status, page, size));
+        return ApiResponse.success(tickets.list(status, page, size, from, to, department));
     }
 
     @GetMapping("/tickets/{id}")
     public ApiResponse<TicketDetail> ticket(@PathVariable UUID id) {
         return ApiResponse.success(tickets.detail(id));
+    }
+
+    @GetMapping("/tickets/{id}/assignees")
+    public ApiResponse<List<StaffMember>> assignees(@PathVariable UUID id) {
+        return ApiResponse.success(tickets.assignees(id));
     }
 
     @PostMapping("/tickets")
@@ -191,6 +199,22 @@ public class QualityController {
         return ApiResponse.success(settings.save(id, request));
     }
 
+    @PostMapping("/settings/alert-rules/preview")
+    public ApiResponse<QualitySettingsService.RulePreview> previewRule(@Valid @RequestBody RuleSetting request) {
+        return ApiResponse.success(settings.preview(request));
+    }
+
+    @GetMapping("/settings/notifications")
+    public ApiResponse<QualitySettingsService.NotificationPreferences> notificationPreferences() {
+        return ApiResponse.success(settings.notificationPreferences());
+    }
+
+    @PutMapping("/settings/notifications")
+    public ApiResponse<QualitySettingsService.NotificationPreferences> updateNotifications(
+            @Valid @RequestBody NotificationSetting request) {
+        return ApiResponse.success(settings.updateNotificationPreferences(request.emailEnabled()));
+    }
+
     @GetMapping("/settings/health")
     public ApiResponse<?> modelHealth() {
         return ApiResponse.success(settings.health());
@@ -198,16 +222,19 @@ public class QualityController {
 
     @GetMapping("/reports")
     public ApiResponse<QualityReportService.Report> report(
-            @RequestParam(defaultValue = "weekly") String type, @RequestParam(required = false) LocalDate to) {
-        return ApiResponse.success(reports.report(type, end(to)));
+            @RequestParam(defaultValue = "weekly") String type,
+            @RequestParam(required = false) LocalDate from,
+            @RequestParam(required = false) LocalDate to) {
+        return ApiResponse.success(reports.report(type, from, end(to)));
     }
 
     @GetMapping("/reports/export")
     public ResponseEntity<byte[]> export(
             @RequestParam(defaultValue = "weekly") String type,
             @RequestParam String format,
+            @RequestParam(required = false) LocalDate from,
             @RequestParam(required = false) LocalDate to) {
-        var file = reports.export(type, format, end(to));
+        var file = reports.export(type, format, from, end(to));
         return ResponseEntity.ok()
                 .contentType(file.type())
                 .header(

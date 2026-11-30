@@ -286,15 +286,53 @@ public class QualityStatisticsService {
         access.department(scope, catalog.departmentId());
         var related = reviews.list(new QualityReviewService.Filter(null, null, code, null, null, null, from, to, 0, 50))
                 .content();
-        var p = store.params(scope).addValue("code", code);
+        var p = range(scope, from, to).addValue("code", code);
         var tickets = store.jdbc()
                 .query(
-                        "SELECT t.* FROM qm_ticket t WHERE t.aspect_code=:code AND " + QualityRepository.ticketScope()
-                                + " ORDER BY t.created_at DESC LIMIT 50",
+                        "SELECT t.* FROM qm_ticket t WHERE t.aspect_code=:code AND t.resolved_at>=:from"
+                                + " AND t.resolved_at<:to AND " + QualityRepository.ticketScope()
+                                + " ORDER BY t.resolved_at DESC,t.id LIMIT 50",
                         p,
                         store.ticketMapper());
+        var rooms = rooms(from, to, code).stream()
+                .filter(room -> mentions(room) > 0)
+                .sorted(Comparator.comparingLong(QualityStatisticsService::mentions)
+                        .reversed()
+                        .thenComparing(RoomScore::roomNo))
+                .limit(20)
+                .toList();
         return new AspectDetail(
-                catalog, scores(scope, from, to, "week", null, code), related, rooms(from, to, code), tickets);
+                catalog, scores(scope, from, to, "week", null, code), related, rooms, tickets, impact(tickets));
+    }
+
+    private static long mentions(RoomScore room) {
+        return room.pos() + room.neg() + room.neu();
+    }
+
+    private List<TicketImpact> impact(List<Ticket> tickets) {
+        var ids = tickets.stream().map(Ticket::id).toList();
+        if (ids.isEmpty()) return List.of();
+        return store.jdbc()
+                .query(
+                        """
+                WITH resolved AS (
+                    SELECT id,aspect_code,(resolved_at AT TIME ZONE :zone)::date AS day
+                    FROM qm_ticket WHERE id IN (:ids)
+                )
+                SELECT t.id,
+                   SUM(v.pos-v.neg) FILTER (WHERE v.day<t.day)::double precision /
+                       NULLIF(SUM(v.pos+v.neg+v.neu) FILTER (WHERE v.day<t.day),0) AS before,
+                   SUM(v.pos-v.neg) FILTER (WHERE v.day>t.day)::double precision /
+                       NULLIF(SUM(v.pos+v.neg+v.neu) FILTER (WHERE v.day>t.day),0) AS after
+                FROM resolved t LEFT JOIN mv_qm_aspect_daily v ON v.aspect_code=t.aspect_code
+                  AND v.day BETWEEN t.day-30 AND t.day+30 AND v.day<>t.day AND v.day<=:today
+                GROUP BY t.id
+                """,
+                        Map.of("ids", ids, "zone", clock.getZone().getId(), "today", LocalDate.now(clock)),
+                        (rs, n) -> new TicketImpact(
+                                rs.getObject("id", UUID.class),
+                                rs.getObject("before", Double.class),
+                                rs.getObject("after", Double.class)));
     }
 
     private MapSqlParameterSource range(Scope scope, LocalDate from, LocalDate to) {

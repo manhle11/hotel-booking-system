@@ -54,6 +54,7 @@ const englishTopics: Record<string, string> = {
 
 function Survey({ token }: { token: string }) {
   const validToken = /^[A-Za-z0-9_-]{43,128}$/.test(token);
+  const [topic, setTopic] = useState<string>();
   const [lang, setLang] = useState<Locale>('vi');
   const [state, setState] = useState<SurveyState>({
     status: validToken ? 'checking' : 'unavailable',
@@ -154,14 +155,33 @@ function Survey({ token }: { token: string }) {
                   options={[1, 2, 3, 4, 5].map((value) => ({ value, label: t.stars(value) }))}
                 />
               </Form.Item>
-              <Form.Item
-                label={t.review}
-                name="text"
-                extra={`${t.suggestions} · ${state.topics
-                  .map((topic) => (lang === 'en' ? (englishTopics[topic] ?? topic) : topic))
-                  .join(', ')}`}
-              >
-                <Input.TextArea maxLength={16000} rows={4} />
+              <fieldset className="quality-survey-topics">
+                <legend>{t.suggestions}</legend>
+                {state.topics.map((option) => (
+                  <Button
+                    key={option}
+                    size="small"
+                    htmlType="button"
+                    aria-pressed={topic === option}
+                    type={topic === option ? 'primary' : 'default'}
+                    onClick={() => setTopic((current) => (current === option ? undefined : option))}
+                  >
+                    {lang === 'en' ? (englishTopics[option] ?? option) : option}
+                  </Button>
+                ))}
+              </fieldset>
+              <Form.Item label={t.review} name="text">
+                <Input.TextArea
+                  maxLength={16000}
+                  rows={4}
+                  placeholder={
+                    topic
+                      ? lang === 'en'
+                        ? `Tell us about ${englishTopics[topic] ?? topic}…`
+                        : `Chia sẻ về ${topic.toLocaleLowerCase('vi')}…`
+                      : undefined
+                  }
+                />
               </Form.Item>
               <Button type="primary" htmlType="submit" block loading={sending}>
                 {t.submit}

@@ -9,6 +9,7 @@ import com.hanbay.hotel.quality.notify.NotificationService;
 import com.hanbay.hotel.quality.repository.QualityRepository;
 import java.sql.Timestamp;
 import java.time.Clock;
+import java.time.LocalDate;
 import java.util.*;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -24,14 +25,46 @@ public class QualityTicketService {
     private final NotificationService notifications;
     private final Clock clock;
 
-    public PageResponse<Ticket> list(Status status, int page, int size) {
+    public PageResponse<Ticket> list(Status status, int page, int size, LocalDate from, LocalDate to, UUID department) {
         Scope scope = access.require();
         if (page < 0 || size < 1 || size > 100 || page > Integer.MAX_VALUE / size)
             throw QualityException.invalid("Phân trang không hợp lệ");
-        long total = store.ticketCount(scope, status);
+        StringBuilder filter = new StringBuilder(QualityRepository.ticketScope());
+        var parameters = store.params(scope).addValue("limit", size).addValue("offset", Math.multiplyExact(page, size));
+        if (status != null) {
+            filter.append(" AND t.status=:status");
+            parameters.addValue("status", status.name());
+        }
+        if (department != null) {
+            access.department(scope, department);
+            filter.append(" AND t.department_id=:department");
+            parameters.addValue("department", department);
+        }
+        if (from != null || to != null) {
+            LocalDate last = to == null ? LocalDate.now(clock) : to;
+            LocalDate first = from == null ? last.minusDays(29) : from;
+            QualityReviewService.validateDates(first, last);
+            filter.append(" AND t.created_at>=:from AND t.created_at<:to");
+            parameters
+                    .addValue(
+                            "from",
+                            Timestamp.from(first.atStartOfDay(clock.getZone()).toInstant()))
+                    .addValue(
+                            "to",
+                            Timestamp.from(last.plusDays(1)
+                                    .atStartOfDay(clock.getZone())
+                                    .toInstant()));
+        }
+        long total =
+                store.jdbc().queryForObject("SELECT count(*) FROM qm_ticket t WHERE " + filter, parameters, Long.class);
         int pages = (int) ((total + size - 1) / size);
         return new PageResponse<>(
-                store.tickets(scope, null, status, size, Math.multiplyExact(page, size)),
+                store.jdbc()
+                        .query(
+                                "SELECT t.* FROM qm_ticket t WHERE " + filter
+                                        + " ORDER BY t.created_at DESC,t.id LIMIT :limit OFFSET :offset",
+                                parameters,
+                                store.ticketMapper()),
                 page,
                 size,
                 total,
@@ -43,8 +76,52 @@ public class QualityTicketService {
     public TicketDetail detail(UUID id) {
         Scope scope = access.require();
         var ticket = store.ticket(id, scope, false);
+        var events = store.events(id);
+        Set<String> staffIds = new HashSet<>();
+        if (ticket.assigneeId() != null) staffIds.add(ticket.assigneeId().toString());
+        for (var event : events) {
+            if (event.actorId() != null) staffIds.add(event.actorId().toString());
+            if (event.payload().get("previousAssignee") instanceof String previous) staffIds.add(previous);
+            if (event.payload().get("assignee") instanceof String assignee) staffIds.add(assignee);
+        }
+        Map<UUID, String> names = new HashMap<>();
+        if (!staffIds.isEmpty()) {
+            store.jdbc()
+                    .query(
+                            "SELECT id,full_name FROM users WHERE id IN (:ids) AND full_name IS NOT NULL",
+                            Map.of(
+                                    "ids",
+                                    staffIds.stream().map(UUID::fromString).toList()),
+                            rs -> {
+                                names.put(rs.getObject(1, UUID.class), rs.getString(2));
+                            });
+        }
+        var transitions = Arrays.stream(Status.values())
+                .filter(next -> next != ticket.status() && allowed(ticket.status(), next, scope.staff()))
+                .toList();
         return new TicketDetail(
-                ticket, ticket.reviewId() == null ? null : store.review(ticket.reviewId(), scope), store.events(id));
+                ticket,
+                ticket.reviewId() == null ? null : store.review(ticket.reviewId(), scope),
+                events,
+                transitions,
+                names);
+    }
+
+    public List<StaffMember> assignees(UUID id) {
+        Scope scope = access.analytics();
+        var ticket = store.ticket(id, scope, false);
+        return store.jdbc()
+                .query(
+                        """
+                SELECT DISTINCT u.id,COALESCE(NULLIF(btrim(u.full_name),''),'Nhân sự') AS name
+                FROM qm_membership m JOIN users u ON u.id=m.user_id
+                JOIN user_roles ur ON ur.user_id=u.id JOIN roles r ON r.id=ur.role_id
+                WHERE m.department_id=:dept AND m.active AND u.status='ACTIVE'
+                  AND r.code IN ('MANAGER','RECEPTIONIST','HOUSEKEEPER')
+                ORDER BY name,u.id
+                """,
+                        Map.of("dept", ticket.departmentId()),
+                        (rs, n) -> new StaffMember(rs.getObject(1, UUID.class), rs.getString(2)));
     }
 
     @Transactional
@@ -142,13 +219,20 @@ public class QualityTicketService {
                                                 : null)
                                 .addValue("now", Timestamp.from(now))
                                 .addValue("id", id));
+        var event = new HashMap<String, Object>();
+        event.put("from", old.status().name());
+        event.put("to", status.name());
+        if (!Objects.equals(assignee, old.assigneeId())) {
+            event.put("previousAssignee", old.assigneeId());
+            event.put("assignee", assignee);
+        }
         store.event(
                 id,
                 scope.userId(),
                 old.status() != status
                         ? "STATUS_CHANGED"
                         : !Objects.equals(assignee, old.assigneeId()) ? "ASSIGNED" : "UPDATED",
-                Map.of("from", old.status().name(), "to", status.name()),
+                event,
                 now);
         return store.ticket(id, scope, false);
     }

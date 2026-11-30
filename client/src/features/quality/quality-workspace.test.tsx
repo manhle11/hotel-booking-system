@@ -6,10 +6,18 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { MemoryRouter, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { qualityApi, type Aspect, type QualityScope, type Review } from './quality-data';
+import {
+  qualityApi,
+  qualityOperations,
+  type Aspect,
+  type QualityScope,
+  type Review,
+} from './quality-data';
 import { QualityOverviewPage } from './quality-overview-page';
 import { QualityReviewsPage } from './quality-reviews-page';
+import { QualityRoomsPage } from './quality-rooms-page';
 import { readQualityPeriod } from './quality-search';
+import { TicketSla } from './quality-tickets-page';
 
 const range = { from: '2026-01-01', to: '2026-01-31' };
 const id = '10000000-0000-4000-8000-000000000001';
@@ -51,6 +59,7 @@ function show(path: string) {
           <Route element={<Outlet context={scope} />}>
             <Route path="/quality" element={<QualityOverviewPage />} />
             <Route path="/quality/reviews" element={<QualityReviewsPage />} />
+            <Route path="/quality/rooms" element={<QualityRoomsPage />} />
           </Route>
         </Routes>
       </MemoryRouter>
@@ -92,6 +101,62 @@ describe('quality workspace', () => {
     expect(
       readQualityPeriod(new URLSearchParams({ from: '2026-02-30', to: '2026-03-12' })).from,
     ).not.toBe('2026-02-30');
+  });
+
+  it('marks open tickets with less than four hours or an expired SLA', () => {
+    const ticket = {
+      id,
+      departmentId,
+      title: 'Kiểm tra phòng',
+      code: 'QM-001',
+      status: 'OPEN' as const,
+      severity: 'HIGH' as const,
+      slaDueAt: new Date(Date.now() + 3.5 * 3600_000).toISOString(),
+      reviewId: null,
+      aspectCode: null,
+      createdAt: review.createdAt,
+    };
+    const { rerender } = render(<TicketSla ticket={ticket} />);
+    expect(screen.getByText(/Còn 3 giờ/)).toHaveClass('qm-negative');
+    rerender(
+      <TicketSla ticket={{ ...ticket, slaDueAt: new Date(Date.now() - 60_000).toISOString() }} />,
+    );
+    expect(screen.getByText(/Quá SLA/)).toHaveClass('qm-negative');
+    rerender(<TicketSla ticket={{ ...ticket, status: 'RESOLVED' }} />);
+    expect(screen.getByText('Đã xử lý')).toBeVisible();
+  });
+
+  it('groups physical rooms by floor and flags only rooms that need inspection', async () => {
+    const dirtyRoom = {
+      roomId: id,
+      roomNo: '405',
+      floor: 4,
+      pos: 0,
+      neg: 3,
+      neu: 0,
+      score: -1,
+      complaints30Days: 3,
+      needsInspection: true,
+    };
+    vi.spyOn(qualityOperations, 'rooms').mockResolvedValue([
+      dirtyRoom,
+      {
+        ...dirtyRoom,
+        roomId: departmentId,
+        roomNo: '101',
+        floor: 1,
+        score: null,
+        complaints30Days: 0,
+        needsInspection: false,
+      },
+    ]);
+    show('/quality/rooms?from=2026-01-01&to=2026-01-31');
+    expect(await screen.findByRole('heading', { name: 'Tầng 4' })).toBeVisible();
+    const room = screen.getByText('Phòng 405').closest('li');
+    expect(room).toHaveClass('qm-negative');
+    expect(room).toHaveTextContent('Cần kiểm tra');
+    expect(screen.getByText('Phòng 101').closest('li')).toHaveTextContent('Chưa có điểm');
+    expect(screen.getAllByText('Cần kiểm tra', { exact: true })).toHaveLength(1);
   });
 
   it('opens a heatmap value and links to an aspect and dates in the inbox', async () => {

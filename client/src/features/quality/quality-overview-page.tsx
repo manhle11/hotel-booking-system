@@ -199,7 +199,9 @@ function OverviewContent({
               {data.complaints.map(({ score, reviewId, excerpt }) => (
                 <li key={score.aspect}>
                   <div className="qm-feed-heading">
-                    <Link to={inbox({ aspect: score.aspect, sentiment: 'NEGATIVE' })}>
+                    <Link
+                      to={`${ROUTE_PATHS.qualityAspects}/${encodeURIComponent(score.aspect)}?${qualitySearch(period)}`}
+                    >
                       {score.label}
                     </Link>
                     <Tag className="qm-negative">{number.format(score.neg)} tiêu cực</Tag>
@@ -231,11 +233,11 @@ function OverviewContent({
               {data.alerts.map((ticket) => (
                 <li key={ticket.id}>
                   <div className="qm-feed-heading">
-                    {ticket.reviewId ? (
-                      <Link to={inbox({ review: ticket.reviewId })}>{ticket.title}</Link>
-                    ) : (
-                      <strong>{ticket.title}</strong>
-                    )}
+                    <Link
+                      to={`${ROUTE_PATHS.qualityTickets}/${ticket.id}?${qualitySearch(period)}`}
+                    >
+                      {ticket.title}
+                    </Link>
                     <Tag
                       className={
                         ticket.severity === 'HIGH' || ticket.severity === 'CRITICAL'
@@ -401,6 +403,13 @@ function Heatmap({
                 <dd>{selected.values.neu}</dd>
               </div>
             </dl>
+            {group === 'aspect' && (
+              <Link
+                to={`${ROUTE_PATHS.qualityAspects}/${encodeURIComponent(selected.row.id)}?${qualitySearch(period)}`}
+              >
+                Chi tiết khía cạnh <ArrowRightOutlined />
+              </Link>
+            )}
             <Link
               to={`${ROUTE_PATHS.qualityReviews}?${qualitySearch(
                 {
@@ -422,7 +431,7 @@ function Heatmap({
   );
 }
 
-function TrendChart({ trend }: { trend: TrendPoint[] }) {
+export function TrendChart({ trend }: { trend: TrendPoint[] }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const hasData = trend.some(({ reviews, score }) => reviews > 0 || score !== null);
   useEffect(() => {

@@ -158,14 +158,6 @@ public class QualityRepository {
                 ticketMapper());
     }
 
-    public long ticketCount(Scope scope, Status status) {
-        return jdbc.queryForObject(
-                "SELECT count(*) FROM qm_ticket t WHERE " + ticketScope()
-                        + (status == null ? "" : " AND t.status=:status"),
-                params(scope).addValue("status", status == null ? null : status.name()),
-                Long.class);
-    }
-
     public List<TicketEvent> events(UUID ticketId) {
         return jdbc.query(
                 "SELECT * FROM qm_ticket_event WHERE ticket_id=:id ORDER BY created_at,id",

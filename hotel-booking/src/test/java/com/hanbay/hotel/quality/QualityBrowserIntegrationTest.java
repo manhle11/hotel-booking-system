@@ -123,7 +123,7 @@ class QualityBrowserIntegrationTest {
                 .email("quality-fixture@example.test")
                 .roles(Set.of(roles.findByCode(RoleCode.MANAGER).orElseThrow()))
                 .build());
-        jdbc.update("INSERT INTO qm_membership(user_id,role) VALUES (?,'QM_MANAGER')", manager.getId());
+        jdbc.update("INSERT INTO qm_membership(user_id,role) VALUES (?,'QM_ADMIN')", manager.getId());
         var today = LocalDate.now(clock);
         int seeded = seed(today);
         aggregation.refresh();

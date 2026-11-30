@@ -63,6 +63,7 @@ describe('DashboardLayout role menu', () => {
       departmentId: 'housekeeping',
     });
     expect(screen.queryByText('Chất lượng')).toBeNull();
+    expect(screen.getByText('Ticket chất lượng')).not.toBeNull();
   });
   it.each([
     [USER_ROLES.admin],

@@ -147,26 +147,35 @@ try {
   await detail.getByText(/Đã sửa nhãn/).waitFor();
 
   phase = 'resolve generated ticket';
-  const reviewId = new URL(page.url()).searchParams.get('review');
-  assert(reviewId);
-  const api = `${fixture.backend}/api/v1/quality`;
-  const headers = { Authorization: `Bearer ${fixture.token}` };
-  const reviewResponse = await staff.request.get(`${api}/reviews/${reviewId}`, { headers });
-  assert.equal(reviewResponse.status(), 200);
-  let [ticket] = (await reviewResponse.json()).data.tickets;
-  assert(ticket);
-  for (const fields of [
-    { status: 'IN_PROGRESS' },
-    { status: 'RESOLVED', rootCause: 'Sàn chưa được kiểm tra', actionTaken: 'Đã vệ sinh lại' },
-  ]) {
-    const updated = await staff.request.patch(`${api}/tickets/${ticket.id}`, {
-      headers,
-      data: { ...fields, version: ticket.version },
-    });
-    assert.equal(updated.status(), 200);
-    ticket = (await updated.json()).data;
-  }
-  await page.reload();
+  const inboxUrl = page.url();
+  await detail.getByRole('link', { name: /QM-\d/ }).first().click();
+  await page.getByRole('heading', { name: 'Xử lý ticket' }).waitFor();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForFunction(
+    () => document.documentElement.scrollWidth <= window.innerWidth + 1,
+    undefined,
+    { timeout: 3_000 },
+  );
+  const selectStatus = async (status) => {
+    await page.getByRole('combobox', { name: 'Trạng thái xử lý' }).click();
+    await page.getByTitle(status, { exact: true }).click();
+  };
+  const save = page.getByRole('button', { name: 'Lưu xử lý' });
+  await selectStatus('Đang xử lý');
+  await save.click();
+  await page.getByText('Đang mở → Đang xử lý', { exact: true }).waitFor();
+  await selectStatus('Đã xử lý');
+  await save.click();
+  await page.getByText('Nhập nguyên nhân gốc để xử lý ticket.').waitFor();
+  await page.getByLabel('Nguyên nhân gốc').fill('Sàn chưa được kiểm tra');
+  await page.getByLabel('Biện pháp khắc phục').fill('Đã vệ sinh lại');
+  await save.press('Enter');
+  await page.getByText('Đang xử lý → Đã xử lý', { exact: true }).waitFor();
+  await page.getByLabel('Bình luận').fill('Đã kiểm tra lại phòng.');
+  await page.getByRole('button', { name: 'Gửi bình luận' }).click();
+  await page.getByText('Đã kiểm tra lại phòng.', { exact: true }).waitFor();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(inboxUrl);
   await detail.getByText('Đã xử lý', { exact: true }).waitFor();
 
   phase = 'create a manual ticket from the review';
@@ -193,11 +202,50 @@ try {
     });
   }
 
+  phase = 'quality workspace navigation';
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`${frontend}/quality/tickets`);
+  await page.getByRole('heading', { name: 'Ticket chất lượng' }).waitFor();
+  await page.getByText('Bảng', { exact: true }).click();
+  await page.getByRole('table', { name: 'Bảng ticket' }).waitFor();
+  await page.goto(`${frontend}/quality/aspects/ROOMS%23CLEANLINESS`);
+  await page.getByRole('heading', { name: 'Phân bố cảm xúc' }).waitFor();
+  await page.goto(`${frontend}/quality/rooms`);
+  await page.getByRole('heading', { name: 'Chất lượng theo phòng' }).waitFor();
+  await page
+    .getByRole('navigation', { name: 'Quản lý chất lượng' })
+    .getByRole('link', { name: 'Báo cáo', exact: true })
+    .click();
+  await page.getByRole('heading', { name: 'Bản xem trước · Tuần' }).waitFor();
+  await page.getByText('Theo tháng', { exact: true }).click();
+  await page.getByRole('heading', { name: 'Bản xem trước · Tháng' }).waitFor();
+  const [report] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Tải Excel' }).click(),
+  ]);
+  assert.match(report.suggestedFilename(), /\.xlsx$/);
+  await page.goto(`${frontend}/quality/settings`);
+  await page.getByRole('heading', { name: 'Cài đặt chất lượng' }).waitFor();
+  await page.getByRole('switch', { name: 'Bật gửi email ticket' }).waitFor();
+  await page.getByRole('button', { name: 'Thêm luật', exact: true }).click();
+  const rule = page.getByRole('dialog', { name: 'Thêm luật cảnh báo' });
+  await rule.getByLabel('Mã luật').fill('E2E_FREQUENCY');
+  await rule.getByLabel('Tên luật').fill('Xem thử luật cảnh báo');
+  await rule.getByRole('button', { name: 'Xem số lần khớp' }).click();
+  await rule.getByText(/\d+ lần khớp trong 30 ngày qua/).waitFor();
+
   phase = 'public survey';
   const guest = await browser.newContext({ viewport: { width: 390, height: 844 } });
   await routeApi(guest);
   const survey = await guest.newPage();
   await survey.goto(`${frontend}/s/#${fixture.survey}`);
+  await survey.getByRole('combobox', { name: 'Ngôn ngữ' }).click();
+  await survey.getByTitle('English', { exact: true }).click();
+  await survey.getByRole('button', { name: 'Cleanliness' }).click();
+  await survey.getByPlaceholder('Tell us about Cleanliness…').waitFor();
+  await survey.getByRole('combobox', { name: 'Language' }).click();
+  await survey.getByTitle('Tiếng Việt', { exact: true }).click();
+  await survey.getByRole('button', { name: 'Vệ sinh' }).click();
   await survey.getByRole('radio', { name: '5 sao' }).check();
   await survey.getByLabel('Nhận xét').fill('Phòng sạch và nhân viên thân thiện.');
   await survey.getByRole('button', { name: 'Gửi đánh giá' }).click();

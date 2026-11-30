@@ -5,10 +5,15 @@ import static com.hanbay.hotel.quality.dto.QualityRequests.*;
 
 import com.hanbay.hotel.quality.client.AbsaClient;
 import com.hanbay.hotel.quality.exception.QualityException;
+import com.hanbay.hotel.quality.notify.NotificationService;
 import com.hanbay.hotel.quality.repository.QualityRepository;
+import com.hanbay.hotel.quality.rules.PeriodicQualityRules;
+import com.hanbay.hotel.quality.rules.RuleEngine;
 import jakarta.validation.Validator;
 import java.sql.Timestamp;
 import java.time.Clock;
+import java.time.DayOfWeek;
+import java.time.LocalDate;
 import java.util.*;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -24,6 +29,82 @@ public class QualitySettingsService {
     private final AbsaClient absa;
     private final Clock clock;
     private final Validator validator;
+    private final NotificationService notifications;
+    private final PeriodicQualityRules periodic;
+
+    public record NotificationPreferences(boolean emailEnabled, boolean emailConfigured) {}
+
+    public NotificationPreferences notificationPreferences() {
+        access.admin();
+        return new NotificationPreferences(notifications.emailEnabled(), notifications.emailConfigured());
+    }
+
+    @Transactional
+    public NotificationPreferences updateNotificationPreferences(boolean emailEnabled) {
+        access.admin();
+        store.jdbc()
+                .update(
+                        "UPDATE qm_notification_preferences SET email_enabled=:enabled WHERE singleton",
+                        Map.of("enabled", emailEnabled));
+        return notificationPreferences();
+    }
+
+    public record RulePreview(LocalDate from, LocalDate to, long matches) {}
+
+    public RulePreview preview(RuleSetting request) {
+        access.admin();
+        LocalDate today = LocalDate.now(clock);
+        LocalDate from = today.minusDays(29);
+        validate(request);
+        if (!request.enabled()) return new RulePreview(from, today, 0);
+        var rule = new Rule(
+                null, request.code(), request.name(), request.type(), request.params(), request.severity(), true);
+        long matched =
+                switch (request.type()) {
+                    case FREQUENCY, SCORE_DROP -> {
+                        int days = RuleEngine.number(rule, "days", 7);
+                        yield from.datesUntil(today.plusDays(1))
+                                .filter(day ->
+                                        rule.type() == RuleType.FREQUENCY || day.getDayOfWeek() == DayOfWeek.MONDAY)
+                                .mapToLong(day -> periodic.matches(rule, day.minusDays(days), day)
+                                        .size())
+                                .sum();
+                    }
+                    case LOW_RATING, CRITICAL_NEGATIVE, MULTI_NEGATIVE -> previewReviews(rule, from, today);
+                };
+        return new RulePreview(from, today, matched);
+    }
+
+    private long previewReviews(Rule rule, LocalDate from, LocalDate today) {
+        var p = new MapSqlParameterSource()
+                .addValue(
+                        "start",
+                        Timestamp.from(from.atStartOfDay(clock.getZone()).toInstant()))
+                .addValue(
+                        "end",
+                        Timestamp.from(
+                                today.plusDays(1).atStartOfDay(clock.getZone()).toInstant()))
+                .addValue("minimum", RuleEngine.number(rule, "min_count", 2));
+        String query =
+                switch (rule.type()) {
+                    case LOW_RATING -> "SELECT count(*) FROM qm_review r WHERE r.rating<=3 AND r.created_at>=:start AND r.created_at<:end";
+                    case CRITICAL_NEGATIVE -> """
+                    SELECT count(*) FROM qm_review_aspect a JOIN qm_aspect_catalog c ON c.code=a.aspect_code
+                    JOIN qm_review r ON r.id=a.review_id WHERE c.active AND c.is_critical AND r.created_at>=:start
+                    AND r.created_at<:end AND COALESCE(a.corrected_sentiment,a.sentiment)='NEGATIVE'
+                    """;
+                    case MULTI_NEGATIVE -> """
+                    SELECT count(*) FROM (
+                        SELECT r.id FROM qm_review_aspect a JOIN qm_aspect_catalog c ON c.code=a.aspect_code
+                        JOIN qm_review r ON r.id=a.review_id WHERE c.active AND r.created_at>=:start
+                        AND r.created_at<:end AND COALESCE(a.corrected_sentiment,a.sentiment)='NEGATIVE'
+                        GROUP BY r.id HAVING count(*)>=:minimum
+                    ) matches
+                    """;
+                    default -> throw new IllegalArgumentException("Periodic rules have their own preview");
+                };
+        return store.jdbc().queryForObject(query, p, Long.class);
+    }
 
     public List<Catalog> catalog() {
         access.admin();

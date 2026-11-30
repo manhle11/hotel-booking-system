@@ -26,6 +26,7 @@ import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.HexFormat;
 import java.util.Map;
 import java.util.UUID;
@@ -149,6 +150,7 @@ class QualityBackendIntegrationTest {
         ABSA.resetAll();
         jdbc.execute(
                 "TRUNCATE qm_survey_invitation,qm_notification_outbox,qm_ticket_event,qm_ticket,qm_survey_token,qm_review_aspect,qm_review,qm_membership");
+        jdbc.update("UPDATE qm_notification_preferences SET email_enabled=true");
         jdbc.update("UPDATE qm_alert_rule SET enabled=false,params='{}' WHERE code IN ('FREQUENCY','SCORE_DROP')");
         jdbc.update("DELETE FROM qm_alert_rule WHERE code='TEST_FREQ'");
         aggregation.refresh();
@@ -273,6 +275,33 @@ class QualityBackendIntegrationTest {
         mvc.perform(get(API + "/tickets").with(user(staff.toString()).roles("HOUSEKEEPER")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.totalElements").value(1));
+        mvc.perform(get(API + "/tickets/" + id + "/assignees").with(manager()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(2));
+        mvc.perform(get(API + "/tickets/" + id + "/assignees")
+                        .with(user(staff.toString()).roles("HOUSEKEEPER")))
+                .andExpect(status().isForbidden());
+        mvc.perform(get(API + "/tickets/" + id).with(user(staff.toString()).roles("HOUSEKEEPER")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.allowedStatuses[0]").value("IN_PROGRESS"))
+                .andExpect(jsonPath("$.data.staffNames." + staff).isString());
+        String today = LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh")).toString();
+        mvc.perform(get(API + "/tickets")
+                        .with(manager())
+                        .param("status", "OPEN")
+                        .param("department", housekeeping.toString())
+                        .param("from", today)
+                        .param("to", today))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(1));
+        mvc.perform(get(API + "/tickets")
+                        .with(manager())
+                        .param("status", "CLOSED")
+                        .param("department", housekeeping.toString())
+                        .param("from", today)
+                        .param("to", today))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(0));
         mvc.perform(get(API + "/tickets/" + id).with(user(unrelated.toString()).roles("RECEPTIONIST")))
                 .andExpect(status().isNotFound());
         mvc.perform(json(
@@ -321,6 +350,95 @@ class QualityBackendIntegrationTest {
         mvc.perform(get(API + "/tickets/" + id).with(manager()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.events.length()").value(5));
+        mvc.perform(json(patch(API + "/tickets/" + id).with(manager()), Map.of("version", 3, "assigneeId", head)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.assigneeId").value(head.toString()));
+        mvc.perform(get(API + "/tickets/" + id).with(manager()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.events[5].type").value("ASSIGNED"))
+                .andExpect(jsonPath("$.data.events[5].payload.previousAssignee").value(staff.toString()))
+                .andExpect(jsonPath("$.data.staffNames." + staff).isString())
+                .andExpect(jsonPath("$.data.staffNames." + head).isString());
+    }
+
+    @Test
+    void previewsAlertRulesAndPausesEmailDispatch() throws Exception {
+        createReview(3, "Cần cải thiện.");
+        createReview(4, "Khá tốt.");
+        var request = Map.of(
+                "code",
+                "LOW_RATING",
+                "name",
+                "Đánh giá thấp",
+                "type",
+                "LOW_RATING",
+                "params",
+                Map.of("max_rating", 3),
+                "severity",
+                "MEDIUM",
+                "enabled",
+                true);
+        long ticketCount = jdbc.queryForObject("SELECT count(*) FROM qm_ticket", Long.class);
+        mvc.perform(json(post(API + "/settings/alert-rules/preview").with(manager()), request))
+                .andExpect(status().isForbidden());
+        mvc.perform(json(post(API + "/settings/alert-rules/preview").with(admin()), request))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.matches").value(1));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM qm_ticket", Long.class))
+                .isEqualTo(ticketCount);
+        mvc.perform(get(API + "/settings/notifications").with(manager())).andExpect(status().isForbidden());
+        mvc.perform(json(put(API + "/settings/notifications").with(admin()), Map.of("emailEnabled", false)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.emailEnabled").value(false))
+                .andExpect(jsonPath("$.data.emailConfigured").value(true));
+        mvc.perform(json(
+                        post(API + "/tickets").with(manager()),
+                        Map.of(
+                                "title",
+                                "Kiểm tra gửi email",
+                                "departmentId",
+                                housekeeping,
+                                "severity",
+                                "MEDIUM",
+                                "slaHours",
+                                24)))
+                .andExpect(status().isOk());
+        int pending = jdbc.queryForObject(
+                "SELECT count(*) FROM qm_notification_outbox WHERE status='PENDING'", Integer.class);
+        assertThat(pending).isPositive();
+        notifications.dispatch();
+        assertThat(jdbc.queryForObject(
+                        "SELECT count(*) FROM qm_notification_outbox WHERE status='PENDING'", Integer.class))
+                .isEqualTo(pending);
+        mvc.perform(get(API + "/settings/notifications").with(admin()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.emailEnabled").value(false));
+    }
+
+    @Test
+    void comparesAspectScoresAroundTheDayATicketWasResolved() throws Exception {
+        stub(aspects(CLEAN));
+        UUID before = createReview(5, "Phòng còn bụi.");
+        worker.runOnce();
+        jdbc.update("UPDATE qm_review SET created_at=now()-interval '3 days' WHERE id=?", before);
+        jdbc.update(
+                """
+                UPDATE qm_ticket SET created_at=now()-interval '3 days',resolved_at=now()-interval '2 days',
+                    status='RESOLVED', root_cause='Kiểm tra thiếu', action_taken='Vệ sinh lại'
+                WHERE review_id=? AND aspect_code=?
+                """,
+                before,
+                CLEAN);
+        UUID after = createReview(5, "Phòng đã sạch.");
+        worker.runOnce();
+        jdbc.update("UPDATE qm_review SET created_at=now()-interval '1 day' WHERE id=?", after);
+        jdbc.update("UPDATE qm_review_aspect SET sentiment='POSITIVE' WHERE review_id=?", after);
+        aggregation.refresh();
+        mvc.perform(get(API + "/aspects/{code}", CLEAN).with(manager()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.tickets.length()").value(1))
+                .andExpect(jsonPath("$.data.impact[0].before").value(-1.0))
+                .andExpect(jsonPath("$.data.impact[0].after").value(1.0));
     }
 
     @Test
@@ -750,6 +868,23 @@ class QualityBackendIntegrationTest {
         mvc.perform(get(API + "/settings/alert-rules").with(admin())).andExpect(status().isOk());
         rule(FREQUENCY_ID, "FREQUENCY", Map.of("count", 1, "days", 4));
         rule(DROP_ID, "SCORE_DROP", Map.of("drop", 0.5, "days", 4));
+        mvc.perform(json(
+                        post(API + "/settings/alert-rules/preview").with(admin()),
+                        Map.of(
+                                "code",
+                                "FREQUENCY",
+                                "name",
+                                "Cảnh báo theo kỳ",
+                                "type",
+                                "FREQUENCY",
+                                "params",
+                                Map.of("count", 1, "days", 4),
+                                "severity",
+                                "HIGH",
+                                "enabled",
+                                true)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.matches").value(org.hamcrest.Matchers.greaterThan(0)));
         mvc.perform(json(
                         post(API + "/settings/alert-rules").with(admin()),
                         Map.of(

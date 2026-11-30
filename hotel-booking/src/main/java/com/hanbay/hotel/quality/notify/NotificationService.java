@@ -33,9 +33,18 @@ public class NotificationService {
                 ticket);
     }
 
+    public boolean emailConfigured() {
+        return config.notificationsEnabled();
+    }
+
+    public boolean emailEnabled() {
+        return Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT email_enabled FROM qm_notification_preferences WHERE singleton", Boolean.class));
+    }
+
     @Scheduled(scheduler = "qualityTaskScheduler", cron = "${quality.notifications.cron:*/30 * * * * *}")
     public void dispatch() {
-        if (!config.notificationsEnabled()) return;
+        if (!emailConfigured() || !emailEnabled()) return;
         UUID claim = UUID.randomUUID();
         var now = clock.instant();
         var deliveries = jdbc.query(

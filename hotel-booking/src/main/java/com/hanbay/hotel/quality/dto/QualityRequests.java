@@ -29,6 +29,8 @@ public final class QualityRequests {
         }
     }
 
+    public record NotificationSetting(@NotNull Boolean emailEnabled) {}
+
     public record Correction(@NotNull Sentiment sentiment) {}
 
     public record SaveReplyDraft(@NotNull @Size(max = 4000) String text, @NotNull @Min(0) Long version) {

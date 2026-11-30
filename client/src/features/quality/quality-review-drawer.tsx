@@ -1,3 +1,6 @@
+import { Link } from 'react-router-dom';
+import { ROUTE_PATHS } from '../../routes/routePaths';
+import { qualitySearch, useQualitySearch } from './quality-search';
 import {
   CheckCircleOutlined,
   ExclamationCircleOutlined,
@@ -99,6 +102,7 @@ function ReviewContent({
   departments: Department[];
 }) {
   const { review, aspects, tickets, bookingCode, replyDraft } = data;
+  const { period } = useQualitySearch();
   const manage = canManageQuality(scope);
   const [selected, setSelected] = useState<Aspect>();
   const [newTicket, setNewTicket] = useState(false);
@@ -192,9 +196,9 @@ function ReviewContent({
           <ul className="qm-ticket-list">
             {tickets.map((ticket) => (
               <li key={ticket.id}>
-                <strong>
+                <Link to={`${ROUTE_PATHS.qualityTickets}/${ticket.id}?${qualitySearch(period)}`}>
                   {ticket.code} · {ticket.title}
-                </strong>
+                </Link>
                 <div>
                   <Tag>{ticketStatuses[ticket.status]}</Tag>
                   <Tag>{severityLabels[ticket.severity]}</Tag>

@@ -62,6 +62,8 @@ describe('quality ingestion pages', () => {
     showSurvey(`/s/#${token}`);
 
     fireEvent.click(await screen.findByRole('radio', { name: '5 sao' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Vệ sinh' }));
+    expect(screen.getByPlaceholderText('Chia sẻ về vệ sinh…')).toBeVisible();
     fireEvent.change(screen.getByLabelText('Nhận xét'), { target: { value: 'Phòng sạch' } });
     fireEvent.click(screen.getByRole('button', { name: 'Gửi đánh giá' }));
 

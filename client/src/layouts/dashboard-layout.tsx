@@ -63,7 +63,9 @@ export function DashboardLayout() {
       : []),
     ...(canViewQuality(qualityAccess.data)
       ? [{ key: ROUTE_PATHS.quality, icon: <AuditOutlined />, label: 'Chất lượng' }]
-      : []),
+      : qualityAccess.data?.role === 'QM_STAFF'
+        ? [{ key: ROUTE_PATHS.qualityTickets, icon: <AuditOutlined />, label: 'Ticket chất lượng' }]
+        : []),
     ...(canCreateBooking
       ? [{ key: '/rooms/search', icon: <PlusCircleOutlined />, label: 'Tạo đặt phòng' }]
       : []),
@@ -200,7 +202,9 @@ export function DashboardLayout() {
           items={menuItems}
           selectedKeys={[
             location.pathname.startsWith(ROUTE_PATHS.quality + '/')
-              ? ROUTE_PATHS.quality
+              ? qualityAccess.data?.role === 'QM_STAFF'
+                ? ROUTE_PATHS.qualityTickets
+                : ROUTE_PATHS.quality
               : location.pathname,
           ]}
           defaultOpenKeys={canMonitorPayments ? ['payment-monitoring'] : []}

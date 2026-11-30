@@ -151,7 +151,14 @@ public final class QualityModels {
     public record ReviewDetail(
             Review review, List<Aspect> aspects, List<Ticket> tickets, String bookingCode, ReplyDraft replyDraft) {}
 
-    public record TicketDetail(Ticket ticket, Review review, List<TicketEvent> events) {}
+    public record StaffMember(UUID id, String name) {}
+
+    public record TicketDetail(
+            Ticket ticket,
+            Review review,
+            List<TicketEvent> events,
+            List<Status> allowedStatuses,
+            Map<UUID, String> staffNames) {}
 
     public record RoomScore(
             UUID roomId,
@@ -185,6 +192,13 @@ public final class QualityModels {
             List<Complaint> complaints,
             List<Ticket> alerts) {}
 
+    public record TicketImpact(UUID ticketId, Double before, Double after) {}
+
     public record AspectDetail(
-            Catalog aspect, List<Score> trend, List<Review> reviews, List<RoomScore> rooms, List<Ticket> tickets) {}
+            Catalog aspect,
+            List<Score> trend,
+            List<Review> reviews,
+            List<RoomScore> rooms,
+            List<Ticket> tickets,
+            List<TicketImpact> impact) {}
 }

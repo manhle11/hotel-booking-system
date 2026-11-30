@@ -31,13 +31,14 @@ public class QualityReportService {
 
     public record Download(String filename, MediaType type, byte[] content) {}
 
-    public Report report(String type, LocalDate to) {
-        LocalDate from =
+    public Report report(String type, LocalDate start, LocalDate to) {
+        LocalDate defaultFrom =
                 switch (type) {
                     case "weekly" -> to.minusDays(6);
                     case "monthly" -> to.withDayOfMonth(1);
                     default -> throw QualityException.invalid("Loại báo cáo chỉ nhận weekly hoặc monthly");
                 };
+        LocalDate from = start == null ? defaultFrom : start;
         return new Report(
                 type,
                 from,
@@ -46,8 +47,8 @@ public class QualityReportService {
                 statistics.scores(from, to, type.equals("weekly") ? "week" : "month", null, null));
     }
 
-    public Download export(String type, String format, LocalDate to) {
-        Report report = report(type, to);
+    public Download export(String type, String format, LocalDate from, LocalDate to) {
+        Report report = report(type, from, to);
         String name = "bao-cao-chat-luong-" + type + "-" + to;
         try {
             return switch (format) {
