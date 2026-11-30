@@ -31,7 +31,7 @@ function PeriodForm({ period, onChange }: { period: Period; onChange: (value: Pe
 
   return (
     <div className="qm-period">
-      <div className="qm-presets" aria-label="Khoảng thời gian nhanh">
+      <div className="qm-presets" role="group" aria-label="Khoảng thời gian nhanh">
         {[30, 90, 180].map((days) => (
           <Button
             key={days}

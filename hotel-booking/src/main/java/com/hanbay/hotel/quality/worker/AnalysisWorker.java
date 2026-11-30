@@ -104,6 +104,10 @@ public class AnalysisWorker {
 
     private void fail(Job job, String code) {
         transactions.fail(job, code);
-        LOGGER.warn("quality_event=analysis_failed review_id={} code={}", job.id(), code);
+        LOGGER.atWarn()
+                .addKeyValue("quality_event", "analysis_failed")
+                .addKeyValue("review_id", job.id())
+                .addKeyValue("code", code)
+                .log("Lần phân tích review thất bại");
     }
 }

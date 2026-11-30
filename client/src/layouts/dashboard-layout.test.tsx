@@ -30,7 +30,7 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
-function renderLayout(roles: UserRole[], scope: QualityScope | null = null) {
+function renderLayout(roles: UserRole[], scope?: QualityScope | null) {
   vi.mocked(useAuth).mockReturnValue({
     logout: vi.fn(),
     roles,
@@ -38,7 +38,7 @@ function renderLayout(roles: UserRole[], scope: QualityScope | null = null) {
   } as never);
 
   const queryClient = new QueryClient();
-  queryClient.setQueryData(queryKeys.me(), scope);
+  if (scope !== undefined) queryClient.setQueryData(queryKeys.me(), scope);
   return render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter>
@@ -49,6 +49,16 @@ function renderLayout(roles: UserRole[], scope: QualityScope | null = null) {
 }
 
 describe('DashboardLayout role menu', () => {
+  it('shows quality after the backend grants the default manager scope', async () => {
+    vi.mocked(apiClient.get).mockResolvedValue({
+      data: { data: { userId: 'manager', role: 'QM_MANAGER', departmentId: null } },
+    });
+    renderLayout([USER_ROLES.manager]);
+
+    expect(await screen.findByText('Chất lượng')).not.toBeNull();
+    expect(apiClient.get).toHaveBeenCalledWith('/quality/me', expect.any(Object));
+  });
+
   it('shows the quality menu according to the scoped role', () => {
     const head = renderLayout([USER_ROLES.housekeeper], {
       userId: 'head',

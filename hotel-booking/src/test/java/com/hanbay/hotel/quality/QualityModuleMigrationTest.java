@@ -142,7 +142,7 @@ class QualityModuleMigrationTest {
         var before = snapshots(old, tables);
         var checksums = old.queryForList("SELECT version, checksum FROM flyway_schema_history ORDER BY installed_rank");
         var migration = flyway(url, null);
-        assertThat(migration.migrate().migrationsExecuted).isEqualTo(6);
+        assertThat(migration.migrate().migrationsExecuted).isEqualTo(7);
         assertThat(snapshots(old, tables)).isEqualTo(before);
         assertThat(old.queryForList(
                         "SELECT version, checksum FROM flyway_schema_history WHERE version <= ? ORDER BY installed_rank",

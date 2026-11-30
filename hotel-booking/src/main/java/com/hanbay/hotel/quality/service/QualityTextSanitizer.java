@@ -26,10 +26,13 @@ public class QualityTextSanitizer {
 
     public String clean(String input, Collection<String> names) {
         if (input == null) return null;
-        String value = Normalizer.normalize(HtmlUtils.htmlUnescape(input), Normalizer.Form.NFC)
-                .replaceAll("[\\p{Cc}\\p{Cf}&&[^\\n\\t]]", " ")
-                .replaceAll("\\s+", " ")
-                .trim();
+        String value = Normalizer.normalize(
+                HtmlUtils.htmlUnescape(input)
+                        .replaceAll("\\p{Cf}", "")
+                        .replaceAll("[\\p{Cc}&&[^\\n\\t]]", " ")
+                        .replaceAll("(?U)\\s+", " ")
+                        .trim(),
+                Normalizer.Form.NFC);
         value = EMAIL.matcher(value).replaceAll("[EMAIL]");
         value = PHONE.matcher(value).replaceAll("[SỐ ĐIỆN THOẠI]");
         for (String name : names.stream()

@@ -366,7 +366,10 @@ function Heatmap({
                           {decimal.format(score)}
                         </button>
                       ) : (
-                        <span aria-label="Chưa có dữ liệu">—</span>
+                        <>
+                          <span aria-hidden="true">—</span>
+                          <span className="qm-visually-hidden">Chưa có dữ liệu</span>
+                        </>
                       )}
                     </td>
                   );
@@ -378,6 +381,7 @@ function Heatmap({
       </div>
       <Drawer
         title={selected?.row.label}
+        rootClassName="qm-heatmap-drawer"
         open={!!selected}
         onClose={() => setSelected(undefined)}
         size="min(440px, 100vw)"
@@ -471,7 +475,11 @@ export function TrendChart({ trend }: { trend: TrendPoint[] }) {
         const h = (reviews / maxReviews) * (bottom - top) * 0.6;
         const w = Math.min(step * 0.6, 28);
         context.fillStyle = '#cee0f5';
-        context.fillRect(x(index) - w / 2, bottom - h, w, h);
+        if (h > 0) {
+          context.strokeStyle = '#526f91';
+          context.fillRect(x(index) - w / 2, bottom - h, w, h);
+          context.strokeRect(x(index) - w / 2, bottom - h, w, h);
+        }
         if (index % Math.max(1, Math.ceil(45 / step)) === 0) {
           context.fillStyle = '#46576e';
           context.textAlign = 'center';

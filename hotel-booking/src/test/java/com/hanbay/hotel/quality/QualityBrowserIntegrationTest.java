@@ -47,7 +47,6 @@ import tools.jackson.databind.ObjectMapper;
         properties = {
             "booking.expiration.cron=-",
             "quality.enabled=true",
-            "quality.worker.cron=*/2 * * * * *",
             "quality.aggregation.cron=-",
             "quality.rules.frequency-cron=-",
             "quality.rules.score-drop-cron=-",
@@ -60,14 +59,21 @@ class QualityBrowserIntegrationTest {
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("pgvector/pgvector:pg17");
 
     private static final WireMockServer ABSA = new WireMockServer(0);
+    private static final String ABSA_URL = System.getProperty("quality.e2e.absa-url", "");
 
     @DynamicPropertySource
     static void configure(DynamicPropertyRegistry registry) {
-        if (!ABSA.isRunning()) ABSA.start();
         registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
         registry.add("spring.datasource.username", POSTGRES::getUsername);
         registry.add("spring.datasource.password", POSTGRES::getPassword);
-        registry.add("absa.base-url", ABSA::baseUrl);
+        if (ABSA_URL.isBlank()) {
+            if (!ABSA.isRunning()) ABSA.start();
+            registry.add("absa.base-url", ABSA::baseUrl);
+            registry.add("quality.worker.cron", () -> "*/2 * * * * *");
+        } else {
+            registry.add("absa.base-url", () -> ABSA_URL);
+            registry.add("quality.worker.cron", () -> "*/30 * * * * *");
+        }
     }
 
     @LocalServerPort
@@ -110,11 +116,12 @@ class QualityBrowserIntegrationTest {
 
     @Test
     void staffCanAnalyzeReviewAndGuestCanCompleteSurvey() throws Exception {
-        ABSA.stubFor(
-                post("/v1/analyze")
-                        .willReturn(
-                                okJson(
-                                        """
+        if (ABSA.isRunning())
+            ABSA.stubFor(
+                    post("/v1/analyze")
+                            .willReturn(
+                                    okJson(
+                                            """
                 {"model_version":"visobert-absa-hotel@91153b139fdd48e90a097c8b083d9e64a6a25a3d",
                  "results":[{"aspects":[{"aspect":"ROOMS#CLEANLINESS","sentiment":"NEGATIVE","confidence":0.68}]}]}
                 """)));
@@ -126,6 +133,22 @@ class QualityBrowserIntegrationTest {
         jdbc.update("INSERT INTO qm_membership(user_id,role) VALUES (?,'QM_ADMIN')", manager.getId());
         var today = LocalDate.now(clock);
         int seeded = seed(today);
+        if (Boolean.parseBoolean(System.getenv("QUALITY_DASHBOARD_PERF"))) {
+            jdbc.update(
+                    """
+                    WITH extra_reviews AS (
+                        INSERT INTO qm_review(source,text_clean,rating,status,analyzed_at,next_attempt_at,created_at)
+                        SELECT 'CSV','Phòng yên tĩnh',4,'ANALYZED',now(),NULL,now()-((n % 30) * interval '1 day')
+                        FROM generate_series(1, ?) n
+                        RETURNING id
+                    )
+                    INSERT INTO qm_review_aspect(review_id,aspect_code,sentiment,confidence,model_version)
+                    SELECT r.id,a.code,'POSITIVE',0.9,? FROM extra_reviews r
+                    CROSS JOIN (SELECT code FROM qm_aspect_catalog ORDER BY model_index LIMIT 3) a
+                    """,
+                    50_000 - seeded, "visobert-absa-hotel@91153b139fdd48e90a097c8b083d9e64a6a25a3d");
+            seeded = 50_000;
+        }
         aggregation.refresh();
         String survey = establishSurveyToken();
 
@@ -153,12 +176,15 @@ class QualityBrowserIntegrationTest {
                                 "to", today.toString(),
                                 "survey", survey,
                                 "seeded", seeded,
+                                "realAbsa", !ABSA_URL.isBlank(),
                                 "screenshots", System.getProperty("quality.screenshots", "")));
             }
-            assertThat(process.waitFor(100, TimeUnit.SECONDS))
+            boolean audit = System.getenv("QUALITY_AXE_PATH") != null;
+            assertThat(process.waitFor(audit ? 180 : 100, TimeUnit.SECONDS))
                     .as("Playwright quality đã hoàn tất")
                     .isTrue();
             assertThat(process.exitValue()).as("%s", Files.readString(output)).isZero();
+            if (!ABSA_URL.isBlank() || audit || seeded == 50_000) System.out.print(Files.readString(output));
         } finally {
             if (process.isAlive()) process.destroyForcibly();
             Files.deleteIfExists(output);

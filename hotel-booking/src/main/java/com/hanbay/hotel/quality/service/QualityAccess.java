@@ -19,12 +19,25 @@ public class QualityAccess {
         UUID id = current.currentUserId().orElseThrow(QualityException::forbidden);
         var rows = jdbc.query(
                 """
-                SELECT m.role, m.department_id FROM qm_membership m JOIN users u ON u.id=m.user_id
-                JOIN user_roles ur ON ur.user_id=u.id JOIN roles r ON r.id=ur.role_id
+                SELECT COALESCE(m.role, 'QM_MANAGER'), m.department_id FROM users u
+                LEFT JOIN qm_membership m ON m.user_id=u.id
                 LEFT JOIN qm_department d ON d.id=m.department_id
-                WHERE m.user_id=? AND m.active AND u.status='ACTIVE'
-                  AND r.code IN ('MANAGER','RECEPTIONIST','HOUSEKEEPER')
-                  AND (m.department_id IS NULL OR d.active)
+                WHERE u.id=? AND u.status='ACTIVE'
+                  AND EXISTS (
+                    SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id
+                    WHERE ur.user_id=u.id AND r.code IN ('MANAGER','RECEPTIONIST','HOUSEKEEPER')
+                  )
+                  AND NOT EXISTS (
+                    SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id
+                    WHERE ur.user_id=u.id AND r.code='ADMIN'
+                  )
+                  AND (
+                    (m.active AND (m.department_id IS NULL OR d.active))
+                    OR (m.user_id IS NULL AND EXISTS (
+                      SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id
+                      WHERE ur.user_id=u.id AND r.code='MANAGER'
+                    ))
+                  )
                 """,
                 (rs, n) -> new Scope(id, Role.valueOf(rs.getString(1)), rs.getObject(2, UUID.class)),
                 id);

@@ -8,6 +8,8 @@ import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig;
 import io.github.resilience4j.retry.Retry;
 import io.github.resilience4j.retry.RetryConfig;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import java.time.Duration;
 import java.util.*;
 import org.springframework.stereotype.Component;
@@ -41,9 +43,15 @@ public class AbsaClient {
     private final QualityProperties properties;
     private final CircuitBreaker breaker;
     private final Retry retry;
+    private final MeterRegistry meters;
+    private final Timer successfulRequests;
+    private final Timer failedRequests;
 
-    public AbsaClient(WebClient.Builder builder, QualityProperties properties) {
+    public AbsaClient(WebClient.Builder builder, QualityProperties properties, MeterRegistry meters) {
         this.properties = properties;
+        this.meters = meters;
+        successfulRequests = requestTimer("success");
+        failedRequests = requestTimer("failure");
         client = builder.clone()
                 .baseUrl(properties.absaBaseUrl())
                 .codecs(c -> c.defaultCodecs().maxInMemorySize(2 * 1024 * 1024))
@@ -65,6 +73,13 @@ public class AbsaClient {
                         .retryOnException(e -> e instanceof Unavailable failure
                                 && failure.code().equals("ABSA_UNAVAILABLE"))
                         .build());
+    }
+
+    private Timer requestTimer(String outcome) {
+        return Timer.builder("quality.absa.request")
+                .description("Latency of ABSA analysis HTTP attempts, including response validation")
+                .tag("outcome", outcome)
+                .register(meters);
     }
 
     public List<Prediction> analyze(String text, java.util.function.BooleanSupplier renew) {
@@ -99,6 +114,8 @@ public class AbsaClient {
             return Retry.decorateSupplier(retry, CircuitBreaker.decorateSupplier(breaker, () -> {
                         var remaining = Duration.ofNanos(Math.max(1, deadline - System.nanoTime()));
                         if (remaining.toMillis() < 5) throw new Unavailable("ABSA_TIMEOUT");
+                        var sample = Timer.start(meters);
+                        boolean succeeded = false;
                         try {
                             Response response = client.post()
                                     .uri("/v1/analyze")
@@ -115,11 +132,14 @@ public class AbsaClient {
                                     .timeout(remaining)
                                     .block(remaining.plusMillis(100));
                             validate(response, texts.size());
+                            succeeded = true;
                             return response;
                         } catch (Unavailable error) {
                             throw error;
                         } catch (RuntimeException error) {
                             throw new Unavailable("ABSA_UNAVAILABLE");
+                        } finally {
+                            sample.stop(succeeded ? successfulRequests : failedRequests);
                         }
                     }))
                     .get();

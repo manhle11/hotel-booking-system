@@ -53,7 +53,10 @@ public class QualitySurveyInvitationService {
                 deliver(delivery, claim);
             } catch (RuntimeException exception) {
                 retry(delivery, claim);
-                LOGGER.warn("quality_event=survey_delivery_failed delivery_id={}", delivery.id());
+                LOGGER.atWarn()
+                        .addKeyValue("quality_event", "survey_delivery_failed")
+                        .addKeyValue("delivery_id", delivery.id())
+                        .log("Gửi lời mời khảo sát thất bại");
             }
         }
     }

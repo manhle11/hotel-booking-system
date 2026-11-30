@@ -53,7 +53,10 @@ public class QualityAggregation {
                 return null;
             });
         } catch (RuntimeException failure) {
-            LoggerFactory.getLogger(getClass()).warn("quality_event=aggregation_refresh_failed");
+            LoggerFactory.getLogger(getClass())
+                    .atWarn()
+                    .addKeyValue("quality_event", "aggregation_refresh_failed")
+                    .log("Không làm mới được thống kê chất lượng");
         }
     }
 }

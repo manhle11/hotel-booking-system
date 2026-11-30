@@ -35,10 +35,11 @@ public class QualityErrorHandler {
         if (error instanceof TypeMismatchException) {
             return response(HttpStatus.BAD_REQUEST.value(), "QM_VALIDATION", "Tham số không đúng định dạng", path);
         }
-        LOGGER.error(
-                "quality_event=request_failed endpoint={} exception={}",
-                path,
-                error.getClass().getSimpleName());
+        LOGGER.atError()
+                .addKeyValue("quality_event", "request_failed")
+                .addKeyValue("endpoint", path)
+                .addKeyValue("exception", error.getClass().getSimpleName())
+                .log("Yêu cầu chất lượng thất bại");
         return response(
                 HttpStatus.INTERNAL_SERVER_ERROR.value(),
                 "INTERNAL_SERVER_ERROR",

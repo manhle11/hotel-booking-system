@@ -283,7 +283,10 @@ function ReviewTable({ rows, open }: { rows: ReviewSummary[]; open: (id: string)
                   {review.rating === null ? (
                     '—'
                   ) : (
-                    <span aria-label={`${review.rating} sao`}>{review.rating} ★</span>
+                    <>
+                      <span aria-hidden="true">{review.rating} ★</span>
+                      <span className="qm-visually-hidden">{review.rating} sao</span>
+                    </>
                   )}
                 </td>
                 <td className="qm-review-text">

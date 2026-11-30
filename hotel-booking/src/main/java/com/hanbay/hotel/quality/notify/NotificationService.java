@@ -114,7 +114,10 @@ public class NotificationService {
                         delivery.id(),
                         claim);
                 LoggerFactory.getLogger(getClass())
-                        .warn("quality_event=notification_failed delivery_id={}", delivery.id());
+                        .atWarn()
+                        .addKeyValue("quality_event", "notification_failed")
+                        .addKeyValue("delivery_id", delivery.id())
+                        .log("Gửi thông báo ticket thất bại");
             }
         }
     }

@@ -421,3 +421,103 @@ Người dùng đã duyệt để tiếp tục. Hai màn hình đầu và ảnh 
 - Các cặp màu chữ chính, chữ phụ, liên kết và nhãn trạng thái mới đã đo từ
   5,92:1 đến 15,18:1. Kiểm thử bàn phím và mobile đã chạy. Kiểm toán WCAG AA
   toàn ứng dụng và demo staging vẫn chưa thực hiện.
+
+## 30/11/2026 — Phase 6
+
+Đã push phần hoàn thiện Phase 5 lên `origin/feat/quality-management` ở
+commit `a42c01b` trước khi bắt đầu Phase 6.
+
+- Thêm `docker-compose.quality.yml` cho ABSA với health check, 2 CPU và
+  2 GiB RAM. ABSA chạy trong mạng nội bộ. Backend khởi động theo các
+  dependency PMS hiện có và kết nối ABSA qua DNS Compose.
+- Cập nhật mẫu biến môi trường và cấu hình Spring cho lịch worker,
+  cảnh báo, thống kê, gửi thông báo, khảo sát và lấy mẫu metric.
+- Actuator có ba gauge lấy mẫu từ PostgreSQL và một timer HTTP theo
+  kết quả từng lần gọi ABSA. Giữ quyền quản lý Actuator hiện có. Log
+  Quality dùng trường có cấu trúc và ghi mã lỗi, ID nội bộ hoặc mẫu route.
+- Bổ sung [hướng dẫn vận hành](README.md), [hướng dẫn quản lý](USER_GUIDE.md)
+  và [cách xuất phản hồi để hiệu chỉnh model](RETRAIN.md).
+
+### Demo local và kiểm thử
+
+- Docker Compose xác nhận health, 2 CPU, 2 GiB RAM và giới hạn bộ
+  nhớ kèm swap 2 GiB. Kiểm tra overlay xác nhận cổng ABSA nội bộ
+  và PMS khởi động độc lập với health của ABSA.
+- Playwright dùng PostgreSQL Testcontainers, 500 review seed và ABSA thật
+  với model đã ghim. Với lịch worker 30 giây, review mẫu được phân tích
+  sau 25,9 giây. Luồng tạo ticket tự động, xử lý ticket và khách gửi khảo
+  sát đã qua. Bộ đo API tổng quan và xu hướng với 50.000 review trong
+  lần verify local ghi nhận 243,72 ms.
+- Truy vấn mẫu xuất feedback chạy thành công ở chế độ chỉ đọc trên
+  PostgreSQL của stack test. Kiểm tra API Actuator xác nhận không truy cập
+  được khi chưa xác thực và role quản lý nhận đúng số liệu.
+- Stack Compose test riêng dùng image ABSA hiện có, gói Spring vừa build
+  và client vừa build. Khi dừng ABSA, frontend, health PMS và API chính
+  sách lưu trú vẫn trả thành công. Review mẫu chuyển sang `FAILED` với
+  lịch retry. Sau khi bật lại ABSA, chính review đó chuyển sang
+  `ANALYZED` và tạo đúng một ticket vệ sinh. Log JSON có sự kiện
+  `analysis_failed` với mã `ABSA_UNAVAILABLE`.
+- Maven `clean verify` đạt 1.190/1.190 bài kiểm thử, gồm Playwright
+  Quality, đặt phòng, gán phòng và review. Đóng gói và Spotless pass.
+  JaCoCo Quality đạt 91,36% line coverage (1.787/1.956). Surefire ghi
+  thông báo dừng JVM sau 30 giây ở bước kết thúc, Maven báo `BUILD SUCCESS`.
+- Client đạt 542/542 bài kiểm thử với build, ESLint và Prettier pass.
+  ABSA đạt 44/44 bài kiểm thử với model offline đã ghim.
+
+### CHECKPOINT 4
+
+Đã diễn tập trên hai stack local cô lập dùng dữ liệu kiểm thử. Repo chưa có
+đích triển khai staging chính thức. Mốc duyệt tại staging chính thức vẫn
+cần URL và quyền triển khai của môi trường đó trước khi đưa lên production.
+
+### Rà soát trước khi vào staging
+
+- Người dùng chọn staging chính thức cho CHECKPOINT 4. Đã kiểm tra workflow
+  và nhánh remote. Cần địa chỉ staging và quy trình triển khai của môi
+  trường đó để chạy demo.
+- Chuẩn hóa ký tự định dạng ẩn và khoảng trắng Unicode trước khi che PII.
+  Kiểm thử hồi quy dùng review có tên, email chứa zero-width space và số
+  điện thoại dùng khoảng trắng hẹp hoặc không ngắt. Database, request
+  tới ABSA, log Quality và chi tiết review đã được kiểm tra với dữ liệu giả.
+- Chỉnh độ tương phản cho liên kết, nhãn khảo sát, trạng thái rỗng và
+  viền cột trong biểu đồ. Đặt tên truy cập cho nhóm nút chọn ngày. Axe kiểm tra
+  14 trạng thái của module Quality và khảo sát. Phạm vi gồm màu văn bản
+  và kiểm thử tự động, cùng luồng bàn phím mở chi tiết heatmap và xử lý
+  ticket trên mobile.
+- Thêm partial index trên nhãn tiêu cực. Playwright với 50.000 review
+  ghi nhận dashboard hiển thị sau 668 ms từ lúc trình duyệt điều hướng
+  trong lượt cuối, so với 1.940 ms ở lượt trước.
+  API dashboard đo riêng trong kiểm thử tích hợp đạt 97,01 ms. Cách chạy
+  lại phép đo và axe được ghi trong [hướng dẫn vận hành](README.md).
+- Maven `clean verify` đạt 1.190 bài kiểm thử, không bỏ qua, gồm bốn bộ
+  Playwright. JaCoCo Quality đạt 91,57% line coverage (1.793/1.958).
+  Surefire ghi thông báo dừng JVM sau 30 giây ở bước kết thúc, Maven báo
+  `BUILD SUCCESS`. Frontend đạt 542 bài kiểm thử, sau đó chạy lại tám bài
+  tập trung cho Quality trên bản chỉnh sửa cuối.
+- Playwright với axe-core 4.10.3 đạt 0 lỗi tự động ở 14 trạng thái đã quét.
+  Ô heatmap trống và số sao dùng văn bản dành cho trình đọc màn hình.
+  Kiểm tra thủ công độ tương phản của liên kết, chữ phụ và viền cột cho
+  tỷ lệ thấp nhất lần lượt là 8,40:1, 5,66:1 và 3,86:1. Axe vẫn đánh dấu
+  một số vùng bảng cuộn và điều khiển Ant Design cần xác minh thủ công.
+
+### Quyền Chất lượng mặc định cho MANAGER
+
+- Theo yêu cầu người dùng, tài khoản PMS `MANAGER` đang hoạt động và chưa có
+  membership Quality được nhận scope `QM_MANAGER` khi truy cập. Menu hiện theo
+  kết quả `/api/v1/quality/me`, cho phép xem dashboard, nhập review, xử lý ticket
+  và xuất báo cáo. Quyền cài đặt vẫn cần `QM_ADMIN`.
+- Membership đã có được ưu tiên; membership bị tắt, bộ phận bị tắt, tài khoản
+  ngừng hoạt động và role PMS đã bị thu hồi không được vượt qua bằng quyền
+  mặc định. Role `ADMIN` và nhân viên chưa có membership không nhận quyền này.
+- Kiểm thử: `QualityBackendIntegrationTest` đạt 23/23, gồm bốn bài mới về
+  quyền mặc định và các giới hạn truy cập. Hai bộ Vitest cho menu dashboard
+  và workspace Quality đạt 25/25. ESLint, Prettier và Spotless cho các file
+  chỉnh sửa đạt yêu cầu.
+- Local `.env` bổ sung `QUALITY_ENABLED=true` và thứ tự nhãn đã duyệt
+  `ABSA_LABEL_ORDER=POSITIVE,NEGATIVE,NEUTRAL` để worker chạy và model thoát
+  trạng thái `awaiting_label_confirmation`. Không đổi revision model.
+- Đã build và cập nhật backend local, khởi động lại ABSA với cấu hình trên
+  và nạp lại Nginx. Backend cùng ABSA đều healthy; health model trả `ready`
+  và `labels_configured=true`. Chrome headless trên `localhost:5173` xác nhận
+  một MANAGER chưa có membership nhận HTTP 200 với scope `QM_MANAGER`, thấy
+  menu **Chất lượng** và mở được form **Nhập review**; không lưu review mới.

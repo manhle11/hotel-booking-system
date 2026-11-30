@@ -1,7 +1,8 @@
-# ABSA service — Phase 1
+# ABSA service
 
-FastAPI chạy model khách sạn trên CPU, tách khỏi PMS. Chưa có tích hợp backend,
-database, worker hoặc UI ở phase này. Không lưu review hoặc trả lại nội dung text.
+FastAPI chạy model khách sạn trên CPU. Worker PMS gọi API nội bộ để nhận
+nhãn khía cạnh và độ tin cậy. Hướng dẫn chạy cùng Spring và theo dõi hệ thống
+nằm trong [tài liệu vận hành Quality](../docs/quality-module/README.md).
 
 ## Chạy local
 
@@ -143,8 +144,8 @@ PLAN; batch tám văn bản dài có p95 khoảng 2,72 giây. Phase 3 cần gi�
 32 review nhưng chia request theo budget token, không mặc định gửi cả 32 văn bản
 dài một lần. Xem báo cáo Phase 1 để biết điều kiện đo và giới hạn.
 
-Compose, cấu hình Spring, observability và tài liệu vận hành toàn module thuộc
-Phase 6. `seed_from_vlsp.py` thuộc Phase 4, chưa triển khai tại đây.
+Xem [cấu hình Compose và metric](../docs/quality-module/README.md) để kiểm tra
+model và hàng đợi trong PMS.
 
 ## Dữ liệu demo Quality
 

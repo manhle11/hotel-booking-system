@@ -16,12 +16,14 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
+import com.hanbay.hotel.quality.monitoring.QualityMetrics;
 import com.hanbay.hotel.quality.notify.NotificationService;
 import com.hanbay.hotel.quality.rules.PeriodicQualityRules;
 import com.hanbay.hotel.quality.service.QualityAggregation;
 import com.hanbay.hotel.quality.service.QualitySurveyInvitationService;
 import com.hanbay.hotel.quality.worker.AnalysisTransactions;
 import com.hanbay.hotel.quality.worker.AnalysisWorker;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -68,6 +70,8 @@ import tools.jackson.databind.ObjectMapper;
             "quality.aggregation.cron=-",
             "quality.rules.frequency-cron=-",
             "quality.rules.score-drop-cron=-",
+            "quality.metrics.cron=-",
+            "management.endpoints.web.exposure.include=health,info,metrics",
             "quality.notifications.enabled=true",
             "quality.notifications.cron=-",
             "quality.webhook.secret=test-webhook-secret",
@@ -129,6 +133,12 @@ class QualityBackendIntegrationTest {
     QualityAggregation aggregation;
 
     @Autowired
+    QualityMetrics metrics;
+
+    @Autowired
+    MeterRegistry meters;
+
+    @Autowired
     NotificationService notifications;
 
     @Autowired
@@ -164,15 +174,100 @@ class QualityBackendIntegrationTest {
     }
 
     @Test
+    void managerWithoutMembershipCanUseQualityAndAnalyzeReviews() throws Exception {
+        jdbc.update("DELETE FROM qm_membership WHERE user_id=?", manager);
+
+        mvc.perform(get(API + "/me").with(manager()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.role").value("QM_MANAGER"))
+                .andExpect(jsonPath("$.data.userId").value(manager.toString()))
+                .andExpect(jsonPath("$.data.departmentId").isEmpty());
+        mvc.perform(get(API + "/dashboard").with(manager())).andExpect(status().isOk());
+        mvc.perform(get(API + "/reviews").with(manager())).andExpect(status().isOk());
+        mvc.perform(get(API + "/tickets").with(manager())).andExpect(status().isOk());
+        mvc.perform(get(API + "/settings/aspects").with(manager())).andExpect(status().isForbidden());
+
+        stub(aspects(CLEAN));
+        UUID review = createReview(5, "Phòng rất bẩn");
+        worker.runOnce();
+        mvc.perform(get(API + "/reviews/" + review).with(manager()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.review.status").value("ANALYZED"))
+                .andExpect(jsonPath("$.data.aspects[0].code").value(CLEAN))
+                .andExpect(jsonPath("$.data.tickets.length()").value(1));
+        assertThat(jdbc.queryForObject(
+                        "SELECT count(*) FROM qm_membership WHERE user_id=?", Integer.class, manager))
+                .isZero();
+    }
+
+    @Test
+    void managerDefaultDoesNotOverrideExplicitMembershipRestrictions() throws Exception {
+        jdbc.update("UPDATE qm_membership SET active=false WHERE user_id=?", manager);
+        mvc.perform(get(API + "/me").with(manager())).andExpect(status().isForbidden());
+
+        jdbc.update(
+                "UPDATE qm_membership SET active=true,role='QM_DEPT_HEAD',department_id=? WHERE user_id=?",
+                housekeeping,
+                manager);
+        mvc.perform(get(API + "/me").with(manager()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.role").value("QM_DEPT_HEAD"))
+                .andExpect(jsonPath("$.data.departmentId").value(housekeeping.toString()));
+        mvc.perform(get(API + "/reviews").with(manager()).param("department", frontOffice.toString()))
+                .andExpect(status().isForbidden());
+        jdbc.update("UPDATE qm_department SET active=false WHERE id=?", housekeeping);
+        try {
+            mvc.perform(get(API + "/me").with(manager())).andExpect(status().isForbidden());
+        } finally {
+            jdbc.update("UPDATE qm_department SET active=true WHERE id=?", housekeeping);
+        }
+    }
+
+    @Test
+    void defaultManagerAccessRequiresAnActiveCurrentPmsManagerRole() throws Exception {
+        jdbc.update("DELETE FROM qm_membership WHERE user_id=?", manager);
+        jdbc.update("UPDATE users SET status='INACTIVE' WHERE id=?", manager);
+        mvc.perform(get(API + "/me").with(manager())).andExpect(status().isForbidden());
+        jdbc.update("UPDATE users SET status='ACTIVE' WHERE id=?", manager);
+        jdbc.update("DELETE FROM user_roles WHERE user_id=?", manager);
+        // A stale MANAGER authority must not grant access after the database role changes.
+        mvc.perform(get(API + "/me").with(manager())).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void otherPmsRolesWithoutMembershipDoNotReceiveDefaultQualityAccess() throws Exception {
+        for (String role : new String[] {"RECEPTIONIST", "HOUSEKEEPER", "ADMIN"}) {
+            UUID actor = account(role, "QM_MANAGER", null);
+            jdbc.update("DELETE FROM qm_membership WHERE user_id=?", actor);
+            mvc.perform(get(API + "/me").with(user(actor.toString()).roles(role)))
+                    .andExpect(status().isForbidden());
+        }
+        UUID customer = account("MANAGER", "QM_MANAGER", null);
+        jdbc.update("DELETE FROM qm_membership WHERE user_id=?", customer);
+        jdbc.update("DELETE FROM user_roles WHERE user_id=?", customer);
+        mvc.perform(get(API + "/me").with(user(customer.toString()).roles())).andExpect(status().isForbidden());
+        jdbc.update("DELETE FROM qm_membership WHERE user_id=?", manager);
+        jdbc.update(
+                "UPDATE user_roles SET role_id=(SELECT id FROM roles WHERE code='ADMIN') WHERE user_id=?", manager);
+        mvc.perform(get(API + "/me").with(user(manager.toString()).roles("MANAGER", "ADMIN")))
+                .andExpect(status().isForbidden());
+        // Also reject a stale token that does not yet contain the ADMIN authority.
+        mvc.perform(get(API + "/me").with(manager())).andExpect(status().isForbidden());
+    }
+
+    @Test
     void cleanTextGoesToAbsaAndCreatesScopedDeduplicatedTickets() throws Exception {
         stub(aspects(CLEAN, SERVICE));
-        UUID id = createReview(2, "Phòng bẩn. Nguyễn Văn An, an@example.test, 0901 234 567");
+        UUID id = createReview(2, "Phòng bẩn. Nguyễn Văn An, an\u200B@example.test, 0901\u202F234\u00A0567");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM qm_ticket WHERE review_id=?", Integer.class, id))
                 .isOne();
         assertThat(jdbc.queryForObject("SELECT text_raw FROM qm_review WHERE id=?", String.class, id))
                 .isNull();
         worker.runOnce();
-        ABSA.verify(1, postRequestedFor(urlEqualTo(ANALYZE)).withRequestBody(notMatching("(?s).*an@example.*")));
+        ABSA.verify(
+                1,
+                postRequestedFor(urlEqualTo(ANALYZE))
+                        .withRequestBody(notMatching("(?s).*(?:example\\.test|0901|Nguyễn).*")));
         assertThat(jdbc.queryForObject("SELECT text_clean FROM qm_review WHERE id=?", String.class, id))
                 .contains("Phòng bẩn", "[TÊN KHÁCH]", "[EMAIL]", "[SỐ ĐIỆN THOẠI]")
                 .doesNotContain("Nguyễn", "0901", "example.test");
@@ -442,18 +537,71 @@ class QualityBackendIntegrationTest {
     }
 
     @Test
+    void reportsQualityMetricsThroughSecuredActuator() throws Exception {
+        String endpoint = "/actuator/metrics/";
+        mvc.perform(get(endpoint + "quality.review.pending")).andExpect(status().isUnauthorized());
+        mvc.perform(get(endpoint + "quality.review.pending")
+                        .with(user(head.toString()).roles("HOUSEKEEPER")))
+                .andExpect(status().isForbidden());
+        metrics.sample();
+        mvc.perform(get(endpoint + "quality.aspect.corrected.ratio").with(manager()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.measurements[0].value").value(0.0));
+
+        UUID review = createReview(5, "Phòng còn bụi.");
+        UUID failed = createReview(5, "Máy lạnh ồn.");
+        jdbc.update("UPDATE qm_review SET status='FAILED',next_attempt_at=NULL WHERE id=?", failed);
+        metrics.sample();
+        mvc.perform(get(endpoint + "quality.review.pending").with(manager()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.measurements[0].value").value(1.0));
+        mvc.perform(get(endpoint + "quality.review.failed.ratio").with(manager()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.measurements[0].value").value(0.5));
+
+        var timer = meters.get("quality.absa.request").tag("outcome", "success").timer();
+        long count = timer.count();
+        stub(aspects(CLEAN, SERVICE));
+        worker.runOnce();
+        assertThat(timer.count()).isEqualTo(count + 1);
+        mvc.perform(get(endpoint + "quality.absa.request")
+                        .param("tag", "outcome:success")
+                        .with(manager()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.measurements[0].statistic").value("COUNT"))
+                .andExpect(jsonPath("$.measurements[0].value").value((double) count + 1));
+
+        UUID aspect = jdbc.queryForObject(
+                "SELECT id FROM qm_review_aspect WHERE review_id=? AND aspect_code=?", UUID.class, review, CLEAN);
+        mvc.perform(json(patch(API + "/review-aspects/" + aspect).with(manager()), Map.of("sentiment", "NONE")))
+                .andExpect(status().isOk());
+        metrics.sample();
+        mvc.perform(get(endpoint + "quality.review.pending").with(manager()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.measurements[0].value").value(0.0));
+        mvc.perform(get(endpoint + "quality.aspect.corrected.ratio").with(manager()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.measurements[0].value").value(0.5));
+    }
+
+    @Test
     void retryRecoversAndClaimsAreCappedAndExclusive() throws Exception {
+        var latency =
+                meters.get("quality.absa.request").tag("outcome", "failure").timer();
+        long attempts = latency.count();
         ABSA.stubFor(
                 com.github.tomakehurst.wiremock.client.WireMock.post(ANALYZE).willReturn(serviceUnavailable()));
         UUID id = createReview(2, "Phòng lạnh");
         worker.runOnce();
         ABSA.verify(2, postRequestedFor(urlEqualTo(ANALYZE)));
+        assertThat(latency.count()).isEqualTo(attempts + 2);
         assertThat(jdbc.queryForObject("SELECT retry_count FROM qm_review WHERE id=?", Integer.class, id))
                 .isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT next_attempt_at>now() FROM qm_review WHERE id=?", Boolean.class, id))
                 .isTrue();
         assertThat(jdbc.queryForObject("SELECT status FROM qm_review WHERE id=?", String.class, id))
                 .isEqualTo("FAILED");
+        mvc.perform(get("/api/v1/stay-policy")).andExpect(status().isOk());
         assertThat(transactions.claim()).isEmpty();
 
         ABSA.resetAll();

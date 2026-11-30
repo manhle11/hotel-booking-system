@@ -11,9 +11,32 @@
 }
 
 .qm-workspace :focus-visible,
-.qm-review-drawer :focus-visible {
+.qm-review-drawer :focus-visible,
+.qm-heatmap-drawer :focus-visible {
   outline: 2px solid #215da7;
   outline-offset: 3px;
+}
+
+.qm-workspace a:not(:where(.qm-nav a, .qm-action-link)),
+.qm-review-drawer a,
+.qm-cell-detail a {
+  color: #214980;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
+.qm-workspace .ant-empty-description {
+  color: var(--qm-muted);
+}
+
+.qm-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .qm-nav {
@@ -308,7 +331,7 @@
 .qm-bar-key::before {
   height: 9px;
   background: #cee0f5;
-  border: 1px solid #95adc8;
+  border: 1px solid #526f91;
 }
 .qm-chart-data {
   font-size: 13px;
