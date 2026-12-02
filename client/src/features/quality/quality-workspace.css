@@ -12,6 +12,7 @@
 
 .qm-workspace :focus-visible,
 .qm-review-drawer :focus-visible,
+.qm-room-reviews-drawer :focus-visible,
 .qm-heatmap-drawer :focus-visible {
   outline: 2px solid #215da7;
   outline-offset: 3px;
@@ -673,6 +674,88 @@
 
 .qm-room-grid {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 145px), 1fr));
+}
+
+.qm-room-grid li {
+  display: block;
+  padding: 0;
+}
+
+.qm-room-card {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  width: 100%;
+  height: 100%;
+  padding: 12px;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.qm-room-card:hover {
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+
+.qm-room-reviews-drawer {
+  --qm-ink: #18263d;
+  --qm-muted: #52627a;
+  --qm-border: #dce4ed;
+}
+
+.qm-room-review-content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  color: var(--qm-ink);
+}
+
+.qm-room-review-content > p {
+  margin: 0;
+}
+
+.qm-room-review-feed,
+.qm-room-review-aspects {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.qm-room-review-feed > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--qm-border);
+  border-radius: 8px;
+}
+
+.qm-room-review-aspects > li,
+.qm-room-review-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.qm-room-review-aspects small,
+.qm-room-review-actions > span {
+  color: var(--qm-muted);
+}
+
+.qm-room-review-aspects .ant-tag {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .qm-room-ranking {

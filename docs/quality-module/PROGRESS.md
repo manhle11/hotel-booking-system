@@ -521,3 +521,87 @@ cần URL và quyền triển khai của môi trường đó trước khi đưa 
   và `labels_configured=true`. Chrome headless trên `localhost:5173` xác nhận
   một MANAGER chưa có membership nhận HTTP 200 với scope `QM_MANAGER`, thấy
   menu **Chất lượng** và mở được form **Nhập review**; không lưu review mới.
+
+### Cầu nối đánh giá PMS sang phân tích AI
+
+- Theo yêu cầu người dùng, thêm `QualityPmsReviewSync` trước bước claim của
+  worker Quality. Mỗi lượt nhập tối đa 32 đánh giá khách đã commit, chưa xóa
+  và chưa có bản `PMS_REVIEW`; áp dụng cho cả dữ liệu cũ và comment mới.
+- Giữ `external_id` bằng UUID review gốc, thời điểm gửi, booking, phòng đã
+  giao và ngày checkout. Tái sử dụng luồng che PII và luật cảnh báo hiện có.
+  Khóa source và unique key ngăn nhập trùng khi chạy lại hoặc chạy đồng thời.
+  Không sửa luồng gửi comment của khách và không gọi AI trong request đó.
+- Lỗi nhập batch rollback và được thử lại ở lượt worker kế tiếp; các review
+  Quality đã có vẫn tiếp tục được phân tích. Chạy lại không đặt lại nhãn
+  đã sửa tay, trạng thái phân tích hoặc ticket của review đã đồng bộ.
+- `QualityBackendIntegrationTest` đạt 30/30, gồm 7 bài mới: gửi comment qua
+  API khách rồi phân tích/tạo ticket, backfill giữ timestamp và che PII,
+  bỏ qua review đã xóa và nhận review chỉ có số sao, giới hạn batch 32,
+  hai worker đồng thời, review rollback không được nhập, và phục hồi sau
+  lỗi đồng bộ mà không chặn hàng đợi Quality. Spotless và diff check pass.
+- Đã build và cập nhật backend Docker local, nạp lại Nginx. Review khách
+  hiện có được tự backfill thành `ANALYZED`, giữ đúng timestamp và booking.
+  Model thật trả `ROOMS#CLEANLINESS=NEGATIVE` (0,72636) và
+  `SERVICE#GENERAL=POSITIVE` (0,99024), tạo một ticket. Truy vấn đối chiếu
+  xác nhận không còn review khách chưa đồng bộ. Không thêm review giả vào
+  database local để xác minh triển khai.
+
+### Xóa bộ bình luận thử theo yêu cầu
+
+- Đã xóa đúng 80 review có reviewer test và booking mã `AI-RV-…`, 80 bản
+  `PMS_REVIEW` tương ứng, 80 ticket cùng nhãn AI, sự kiện và thông báo liên
+  quan. Xóa thêm 80 booking giả và tài khoản mẫu không còn được sử dụng.
+- Thực hiện trong một transaction, khóa theo bộ seed và thống kê; đối chiếu
+  toàn bộ nội dung review và ticket ngoài bộ mẫu để bảo đảm giữ nguyên.
+  Materialized view đã được refresh. Sau cleanup còn một review khách,
+  một review Quality, hai nhãn khía cạnh và một ticket gốc.
+
+### Bộ đánh giá đa khía cạnh theo từng phòng
+
+- Theo yêu cầu người dùng, soạn 180 bình luận riêng biệt cho 36 phòng thực tế,
+  đúng 5 ca/phòng. Mỗi phòng có ca tích cực, tiêu cực, trái chiều, trung tính
+  và câu khó; toàn bộ 180 nội dung khác nhau, không chỉ thay số phòng.
+- Chủ đề gồm phòng, vệ sinh, giường và tiện nghi, tiếng ồn, Wi-Fi, thái độ
+  nhân viên, món ăn, đồ uống, vị trí, giá, hồ bơi, sảnh, bãi xe và phòng tập.
+  Ca khó có phủ định, nói mỉa, tiếng Việt không dấu, viết tắt, emoji,
+  diễn biến theo thời gian, nhiều người đánh giá và số sao trái với nội dung.
+- Corpus được lưu trong `fixtures/room-review-cases.csv`; ý nghĩa dự kiến
+  là tham chiếu cần người duyệt, không được đưa vào nhãn model. Phiếu chấm
+  tay riêng được xáo thứ tự và ẩn số sao, loại ca, tham chiếu cùng dự đoán AI.
+  Script `prepare-quality-room-reviews.py` xuất kết quả model thật để ghép
+  theo mã ca, gồm tên khía cạnh tiếng Việt, confidence và phiên bản model.
+- Đã kiểm tra cú pháp Python, kiểm tra đủ 5 ca/phòng và nội dung không trùng.
+  Giao dịch nạp đầy đủ được chạy thử rồi rollback trước khi lưu thật. Đã
+  nạp 180 source review và booking giả `AI-RM-…` có số tiền bằng 0, gắn đúng
+  từng phòng. Chạy lại ghi thêm 0 tài khoản, 0 booking và 0 review.
+- Worker và model thật đã phân tích đủ 180/180, không có review `FAILED`;
+  đối chiếu database xác nhận đủ 5 review ở cả 36 phòng. Đã xuất
+  `fixtures/room-review-model-results.csv` và xác minh đủ 180 ID nguồn,
+  180 ID Quality riêng biệt, phiên bản model và confidence hợp lệ. Cột
+  nhận xét của con người để trống; không coi `ANALYZED` là nhãn đúng.
+
+### Đọc bình luận trực tiếp từ phòng
+
+- Mỗi thẻ ở **Theo phòng** mở bảng bình luận bên cạnh, giữ nguyên phòng và
+  khoảng ngày trên URL. Hiển thị toàn văn, số sao, thời điểm, trạng thái,
+  nhãn AI, confidence và trạng thái ticket; phân trang 15 bình luận/lượt.
+  Có thể mở chi tiết review và ticket rồi đóng để trở lại danh sách phòng.
+- API hộp thư thêm bộ lọc `roomId` theo UUID phòng vật lý; vẫn kết hợp
+  khoảng ngày, phân trang và phạm vi quyền bộ phận hiện có. Không tìm theo
+  chuỗi số phòng trong nội dung bình luận.
+- Sửa lỗi che nhầm chuỗi số trong UUID nguồn PMS thành số điện thoại.
+  Chỉ giữ nguyên UUID hợp lệ của nguồn `PMS_REVIEW`; nội dung và các mã
+  ngoài định dạng này vẫn qua bộ che dữ liệu cá nhân.
+- `QualityBackendIntegrationTest` đạt 33/33, gồm bộ lọc phòng/ngày/phân
+  trang, giới hạn quyền và hồi quy UUID. Workspace Vitest đạt 8/8; build,
+  ESLint, Prettier, Spotless và diff check đạt yêu cầu.
+- Đã cập nhật backend/frontend Docker local (healthy). Chrome với tài khoản
+  MANAGER demo đăng nhập thông thường xác nhận phòng 201 và 202 đều có đúng
+  5 bình luận trong kỳ; mở bằng bàn phím, xem chi tiết/ticket rồi quay lại,
+  tải lại URL và kỳ không có dữ liệu đều đúng. Màn hình 390px không tràn
+  nội dung; nhãn khía cạnh dài xuống dòng. Không sửa review, nhãn hay ticket.
+- Theo phản hồi giao diện, bỏ dòng **Xem bình luận** trong ô phòng và
+  khôi phục cách giãn nội dung như ban đầu; toàn ô vẫn bấm được để mở bảng
+  bình luận. Chrome đối chiếu đủ 36 ô với bố cục gốc, chiều rộng/chiều cao
+  khớp trong sai số dưới 1px. Vitest 8/8 và frontend build đạt; đã cập nhật
+  frontend Docker local và kiểm tra lại mở/đóng bình luận trên desktop/mobile.

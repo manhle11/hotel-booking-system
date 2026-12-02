@@ -284,7 +284,8 @@ public class QualityStatisticsService {
                 .findFirst()
                 .orElseThrow(QualityException::missing);
         access.department(scope, catalog.departmentId());
-        var related = reviews.list(new QualityReviewService.Filter(null, null, code, null, null, null, from, to, 0, 50))
+        var related = reviews.list(
+                        new QualityReviewService.Filter(null, null, code, null, null, null, from, to, 0, 50, null))
                 .content();
         var p = range(scope, from, to).addValue("code", code);
         var tickets = store.jdbc()

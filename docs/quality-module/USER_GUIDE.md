@@ -6,8 +6,17 @@ thống kê và được lưu trong địa chỉ trang để chia sẻ cùng k�
 Tài khoản `MANAGER` đang hoạt động và chưa được cấu hình quyền Quality riêng
 mặc định có quyền `QM_MANAGER`. Mở **Chất lượng → Hộp thư review**, bấm
 **Nhập review** ở góc trên bên phải để kiểm thử phân tích AI. Địa chỉ màn hình
-là `/quality/reviews`; trang **Đánh giá hạng phòng** tại `/management/reviews`
-quản lý đánh giá lưu trú trong module riêng.
+là `/quality/reviews`. Comment khách gửi trong **Đánh giá hạng phòng** tại
+`/management/reviews` được tự động đưa sang Quality với nguồn **Đánh giá PMS**.
+Không cần nhập lại comment ở màn hình Chất lượng.
+
+Khi bật Quality, worker mặc định mỗi 30 giây lấy tối đa 32 đánh giá chưa đồng
+bộ, gồm cả dữ liệu đã có trước khi triển khai, rồi chạy phân tích AI. Hệ thống
+giữ ngày đánh giá gốc, số sao, booking và phòng đã giao; che thông tin cá nhân
+trước khi lưu vào Quality. Các đánh giá đã xóa trước lúc đồng bộ được bỏ qua.
+Review chỉ có số sao vẫn được nhận và áp dụng luật điểm thấp mà không cần
+gọi model. Với dữ liệu cũ, chọn khoảng ngày chứa ngày đánh giá gốc để xem
+trên dashboard; hàng đợi lớn được xử lý qua nhiều lượt.
 
 | Vai trò | Công việc |
 | --- | --- |
@@ -47,6 +56,11 @@ quản lý đánh giá lưu trú trong module riêng.
   thị cửa sổ thời gian chưa có nhãn.
 - **Theo phòng** sắp phòng theo tầng. Cờ **Cần kiểm tra** xuất hiện khi phòng
   có ít nhất ba review phàn nàn trong 30 ngày gần nhất.
+  Bấm vào một phòng để đọc đầy đủ bình luận, số sao và kết quả phân tích AI
+  ngay trong bảng bên cạnh. Danh sách chỉ lấy bình luận của phòng đó trong
+  khoảng ngày đang chọn; có phân trang khi nhiều hơn 15 bình luận.
+  Bấm **Xem chi tiết và ticket** dưới bình luận để xem nhãn và ticket liên
+  quan. Đóng phần chi tiết sẽ quay lại danh sách bình luận của phòng.
 - **Báo cáo** có mẫu tuần và tháng. Chọn kỳ, xem trước và tải **PDF**
   hoặc **Excel**. Tệp tải dùng cùng phạm vi với bản xem trước.
 - **Cài đặt** cho phép `QM_ADMIN` sửa tên và bộ phận của khía cạnh, chỉnh

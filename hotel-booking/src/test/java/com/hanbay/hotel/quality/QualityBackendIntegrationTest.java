@@ -20,9 +20,11 @@ import com.hanbay.hotel.quality.monitoring.QualityMetrics;
 import com.hanbay.hotel.quality.notify.NotificationService;
 import com.hanbay.hotel.quality.rules.PeriodicQualityRules;
 import com.hanbay.hotel.quality.service.QualityAggregation;
+import com.hanbay.hotel.quality.service.QualityPmsReviewSync;
 import com.hanbay.hotel.quality.service.QualitySurveyInvitationService;
 import com.hanbay.hotel.quality.worker.AnalysisTransactions;
 import com.hanbay.hotel.quality.worker.AnalysisWorker;
+import com.hanbay.hotel.review.dto.CreateReviewRequest;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
@@ -30,8 +32,12 @@ import java.security.MessageDigest;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import org.apache.pdfbox.Loader;
@@ -55,6 +61,8 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -124,6 +132,12 @@ class QualityBackendIntegrationTest {
     AnalysisWorker worker;
 
     @Autowired
+    QualityPmsReviewSync pmsReviews;
+
+    @Autowired
+    PlatformTransactionManager transactionManager;
+
+    @Autowired
     AnalysisTransactions transactions;
 
     @Autowired
@@ -158,6 +172,7 @@ class QualityBackendIntegrationTest {
     @BeforeEach
     void setup() {
         ABSA.resetAll();
+        jdbc.update("DELETE FROM room_type_reviews");
         jdbc.execute(
                 "TRUNCATE qm_survey_invitation,qm_notification_outbox,qm_ticket_event,qm_ticket,qm_survey_token,qm_review_aspect,qm_review,qm_membership");
         jdbc.update("UPDATE qm_notification_preferences SET email_enabled=true");
@@ -171,6 +186,250 @@ class QualityBackendIntegrationTest {
         head = account("HOUSEKEEPER", "QM_DEPT_HEAD", housekeeping);
         staff = account("HOUSEKEEPER", "QM_STAFF", housekeeping);
         unrelated = account("RECEPTIONIST", "QM_DEPT_HEAD", frontOffice);
+    }
+
+    @Test
+    void pmsUuidIsNotMaskedAsAPhoneButUnstructuredExternalIdsRemainMasked() throws Exception {
+        UUID review = createReview(5, "Phòng sạch. guest@example.test, 0901234567");
+        String external = "21386edf-fa90-41fa-b230-36426dd96cf5";
+        jdbc.update("UPDATE qm_review SET source='PMS_REVIEW',external_id=? WHERE id=?", external, review);
+        mvc.perform(get(API + "/reviews/" + review).with(manager()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.review.externalId").value(external))
+                .andExpect(jsonPath("$.data.review.text").value("Phòng sạch. [EMAIL], [SỐ ĐIỆN THOẠI]"));
+        jdbc.update("UPDATE qm_review SET external_id='guest@example.test 0901234567' WHERE id=?", review);
+        mvc.perform(get(API + "/reviews/" + review).with(manager()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.review.externalId").value("[EMAIL] [SỐ ĐIỆN THOẠI]"));
+    }
+
+    @Test
+    void roomReviewFilterKeepsOtherRoomsAndDatesOutOfThePaginatedInbox() throws Exception {
+        var rooms = jdbc.queryForList("SELECT room_number FROM rooms ORDER BY room_number LIMIT 2", String.class);
+        String first = rooms.get(0), second = rooms.get(1);
+        UUID room = jdbc.queryForObject("SELECT id FROM rooms WHERE room_number=?", UUID.class, first);
+        createRoomReview(first, "Bình luận phòng đầu tiên");
+        createRoomReview(first, "Bình luận thứ hai của cùng phòng");
+        UUID historical = createRoomReview(first, "Bình luận ngoài kỳ");
+        jdbc.update("UPDATE qm_review SET created_at=now()-interval '60 days' WHERE id=?", historical);
+        createRoomReview(second, "Bình luận phòng khác");
+        createReview(5, "Bình luận không gắn phòng");
+        var today = LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh"));
+        for (int page = 0; page < 2; page++) {
+            mvc.perform(get(API + "/reviews")
+                            .with(manager())
+                            .param("roomId", room.toString())
+                            .param("from", today.minusDays(29).toString())
+                            .param("to", today.toString())
+                            .param("includeSummary", "true")
+                            .param("page", Integer.toString(page))
+                            .param("size", "1"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.totalElements").value(2))
+                    .andExpect(jsonPath("$.data.totalPages").value(2))
+                    .andExpect(jsonPath("$.data.content.length()").value(1))
+                    .andExpect(jsonPath("$.data.content[0].review.roomNo").value(first));
+        }
+        mvc.perform(get(API + "/reviews")
+                        .with(manager())
+                        .param("roomId", UUID.randomUUID().toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(0));
+        mvc.perform(get(API + "/reviews").with(manager()).param("roomId", "not-a-uuid"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void roomReviewFilterDoesNotBypassDepartmentOrStaffRestrictions() throws Exception {
+        String roomNo = jdbc.queryForObject("SELECT room_number FROM rooms ORDER BY room_number LIMIT 1", String.class);
+        UUID room = jdbc.queryForObject("SELECT id FROM rooms WHERE room_number=?", UUID.class, roomNo);
+        UUID visible = createRoomReview(roomNo, "Phòng còn bụi");
+        UUID hidden = createRoomReview(roomNo, "Nhân viên không hỗ trợ");
+        for (UUID review : List.of(visible, hidden)) {
+            jdbc.update(
+                    "UPDATE qm_review SET status='ANALYZED',analyzed_at=now(),next_attempt_at=NULL WHERE id=?", review);
+            jdbc.update(
+                    "INSERT INTO qm_review_aspect(review_id,aspect_code,sentiment,confidence,model_version) VALUES (?,?,'NEGATIVE',0.9,?)",
+                    review,
+                    review.equals(visible) ? CLEAN : SERVICE,
+                    MODEL);
+        }
+        mvc.perform(get(API + "/reviews")
+                        .with(user(head.toString()).roles("HOUSEKEEPER"))
+                        .param("roomId", room.toString())
+                        .param("includeSummary", "true"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(1))
+                .andExpect(jsonPath("$.data.content[0].review.id").value(visible.toString()))
+                .andExpect(jsonPath("$.data.content[0].aspects[0].code").value(CLEAN));
+        mvc.perform(get(API + "/reviews")
+                        .with(user(staff.toString()).roles("HOUSEKEEPER"))
+                        .param("roomId", room.toString()))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void customerReviewIsImportedAndAnalyzedWithoutManualEntry() throws Exception {
+        var stay = pmsStay();
+        UUID source = submitPmsReview(stay, 5, "Phòng rất bẩn");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM qm_review", Integer.class))
+                .isZero();
+        ABSA.verify(0, postRequestedFor(urlEqualTo(ANALYZE)));
+
+        stub(aspects(CLEAN));
+        worker.runOnce();
+
+        UUID review = importedReview(source);
+        mvc.perform(get(API + "/reviews/" + review).with(manager()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.review.source").value("PMS_REVIEW"))
+                .andExpect(jsonPath("$.data.review.externalId").value(source.toString()))
+                .andExpect(
+                        jsonPath("$.data.review.bookingId").value(stay.booking().toString()))
+                .andExpect(jsonPath("$.data.review.roomId").value(stay.room().toString()))
+                .andExpect(jsonPath("$.data.review.rating").value(5))
+                .andExpect(jsonPath("$.data.review.status").value("ANALYZED"))
+                .andExpect(jsonPath("$.data.aspects[0].code").value(CLEAN))
+                .andExpect(jsonPath("$.data.tickets.length()").value(1));
+        mvc.perform(get(API + "/dashboard").with(manager()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.current.reviews").value(1));
+        worker.runOnce();
+        ABSA.verify(1, postRequestedFor(urlEqualTo(ANALYZE)));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM qm_ticket WHERE review_id=?", Integer.class, review))
+                .isOne();
+    }
+
+    @Test
+    void pmsBackfillPreservesHistoryAndCorrectionsAndMasksGuestData() throws Exception {
+        UUID source = submitPmsReview(pmsStay(), 5, "mary anne. Phòng bẩn. an@example.test, 0901234567");
+        jdbc.update("UPDATE room_type_reviews SET created_at=now()-interval '45 days' WHERE id=?", source);
+        assertThat(pmsReviews.syncBatch()).isOne();
+        UUID review = importedReview(source);
+        assertThat(jdbc.queryForObject(
+                        """
+                SELECT q.created_at=r.created_at AND q.stay_date=(b.checked_out_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date
+                    AND q.room_no=room.room_number
+                FROM qm_review q JOIN room_type_reviews r ON q.external_id=r.id::text
+                JOIN bookings b ON b.id=r.booking_id JOIN rooms room ON room.id=b.assigned_room_id
+                WHERE q.id=?
+                """,
+                        Boolean.class,
+                        review))
+                .isTrue();
+        assertThat(jdbc.queryForObject("SELECT text_clean FROM qm_review WHERE id=?", String.class, review))
+                .contains("[TÊN KHÁCH]", "[EMAIL]", "[SỐ ĐIỆN THOẠI]", "Phòng bẩn")
+                .doesNotContain("mary anne", "example.test", "0901234567");
+        assertThat(jdbc.queryForObject("SELECT text_raw FROM qm_review WHERE id=?", String.class, review))
+                .isNull();
+        assertThat(jdbc.queryForObject("SELECT comment FROM room_type_reviews WHERE id=?", String.class, source))
+                .contains("mary anne", "an@example.test");
+
+        stub(aspects(CLEAN));
+        worker.runOnce();
+        UUID aspect = jdbc.queryForObject("SELECT id FROM qm_review_aspect WHERE review_id=?", UUID.class, review);
+        mvc.perform(json(patch(API + "/review-aspects/" + aspect).with(manager()), Map.of("sentiment", "NEUTRAL")))
+                .andExpect(status().isOk());
+        assertThat(pmsReviews.syncBatch()).isZero();
+        worker.runOnce();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM qm_review WHERE source='PMS_REVIEW'", Integer.class))
+                .isOne();
+        assertThat(jdbc.queryForObject(
+                        "SELECT corrected_sentiment FROM qm_review_aspect WHERE id=?", String.class, aspect))
+                .isEqualTo("NEUTRAL");
+        ABSA.verify(
+                1,
+                postRequestedFor(urlEqualTo(ANALYZE))
+                        .withRequestBody(notMatching("(?s).*(?:mary anne|example\\.test|0901234567).*")));
+    }
+
+    @Test
+    void pmsSyncSkipsDeletedReviewsAndHandlesRatingWithoutComment() throws Exception {
+        UUID deleted = submitPmsReview(pmsStay(), 1, "Đánh giá đã xóa");
+        jdbc.update("UPDATE room_type_reviews SET deleted_at=now(),deleted_by=? WHERE id=?", manager, deleted);
+        UUID ratingOnly = submitPmsReview(pmsStay(), 2, null);
+        worker.runOnce();
+        UUID review = importedReview(ratingOnly);
+        mvc.perform(get(API + "/reviews/" + review).with(manager()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.review.status").value("ANALYZED"))
+                .andExpect(jsonPath("$.data.aspects.length()").value(0))
+                .andExpect(jsonPath("$.data.tickets.length()").value(1));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM qm_review WHERE source='PMS_REVIEW'", Integer.class))
+                .isOne();
+        ABSA.verify(0, postRequestedFor(urlEqualTo(ANALYZE)));
+    }
+
+    @Test
+    void pmsHistoryIsImportedInBoundedBatches() throws Exception {
+        for (int i = 0; i < 33; i++) submitPmsReview(pmsStay(), 5, null);
+        assertThat(pmsReviews.syncBatch()).isEqualTo(32);
+        assertThat(pmsReviews.syncBatch()).isOne();
+        assertThat(pmsReviews.syncBatch()).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM qm_review WHERE source='PMS_REVIEW'", Integer.class))
+                .isEqualTo(33);
+    }
+
+    @Test
+    void concurrentPmsSyncDoesNotDuplicateSourceReviews() throws Exception {
+        for (int i = 0; i < 8; i++) submitPmsReview(pmsStay(), 5, null);
+        var start = new CountDownLatch(1);
+        var executor = Executors.newFixedThreadPool(2);
+        try {
+            var tasks = List.of(
+                    executor.submit(() -> {
+                        start.await();
+                        return pmsReviews.syncBatch();
+                    }),
+                    executor.submit(() -> {
+                        start.await();
+                        return pmsReviews.syncBatch();
+                    }));
+            start.countDown();
+            for (var task : tasks) task.get(20, TimeUnit.SECONDS);
+            assertThat(pmsReviews.syncBatch()).isZero();
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM qm_review WHERE source='PMS_REVIEW'", Integer.class))
+                    .isEqualTo(8);
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void rolledBackGuestReviewIsNotImported() {
+        new TransactionTemplate(transactionManager).executeWithoutResult(transaction -> {
+            var stay = pmsStay();
+            jdbc.update(
+                    """
+                INSERT INTO room_type_reviews(id,booking_id,room_type_id,reviewer_name,rating,comment)
+                SELECT gen_random_uuid(),id,room_type_id,'Mary Anne',2,'Không được lưu' FROM bookings WHERE id=?
+                """,
+                    stay.booking());
+            transaction.setRollbackOnly();
+        });
+        assertThat(pmsReviews.syncBatch()).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM qm_review WHERE source='PMS_REVIEW'", Integer.class))
+                .isZero();
+    }
+
+    @Test
+    void pmsSyncFailureDoesNotBlockQualityAnalysisAndRetriesNextRun() throws Exception {
+        UUID source = submitPmsReview(pmsStay(), 5, "Phòng rất bẩn");
+        jdbc.update("UPDATE room_type_reviews SET created_at=now()+interval '2 days' WHERE id=?", source);
+        UUID manual = createReview(5, "Phòng bẩn");
+        stub(aspects(CLEAN));
+        worker.runOnce();
+        mvc.perform(get(API + "/reviews/" + manual).with(manager()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.review.status").value("ANALYZED"));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM qm_review WHERE source='PMS_REVIEW'", Integer.class))
+                .isZero();
+
+        jdbc.update("UPDATE room_type_reviews SET created_at=now() WHERE id=?", source);
+        worker.runOnce();
+        mvc.perform(get(API + "/reviews/" + importedReview(source)).with(manager()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.review.status").value("ANALYZED"));
     }
 
     @Test
@@ -195,8 +454,7 @@ class QualityBackendIntegrationTest {
                 .andExpect(jsonPath("$.data.review.status").value("ANALYZED"))
                 .andExpect(jsonPath("$.data.aspects[0].code").value(CLEAN))
                 .andExpect(jsonPath("$.data.tickets.length()").value(1));
-        assertThat(jdbc.queryForObject(
-                        "SELECT count(*) FROM qm_membership WHERE user_id=?", Integer.class, manager))
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM qm_membership WHERE user_id=?", Integer.class, manager))
                 .isZero();
     }
 
@@ -247,8 +505,7 @@ class QualityBackendIntegrationTest {
         jdbc.update("DELETE FROM user_roles WHERE user_id=?", customer);
         mvc.perform(get(API + "/me").with(user(customer.toString()).roles())).andExpect(status().isForbidden());
         jdbc.update("DELETE FROM qm_membership WHERE user_id=?", manager);
-        jdbc.update(
-                "UPDATE user_roles SET role_id=(SELECT id FROM roles WHERE code='ADMIN') WHERE user_id=?", manager);
+        jdbc.update("UPDATE user_roles SET role_id=(SELECT id FROM roles WHERE code='ADMIN') WHERE user_id=?", manager);
         mvc.perform(get(API + "/me").with(user(manager.toString()).roles("MANAGER", "ADMIN")))
                 .andExpect(status().isForbidden());
         // Also reject a stale token that does not yet contain the ADMIN authority.
@@ -1279,6 +1536,53 @@ class QualityBackendIntegrationTest {
                         .map(code -> "{\"aspect\":\"" + code + "\",\"sentiment\":\"NEGATIVE\",\"confidence\":0.92}")
                         .collect(java.util.stream.Collectors.joining(","))
                 + "]}";
+    }
+
+    private record PmsStay(UUID guest, UUID booking, UUID room) {}
+
+    private PmsStay pmsStay() {
+        UUID guest = jdbc.queryForObject(
+                "INSERT INTO users(full_name,email) VALUES ('Mary Anne',?) RETURNING id",
+                UUID.class,
+                UUID.randomUUID() + "@example.test");
+        UUID room = jdbc.queryForObject("SELECT id FROM rooms ORDER BY room_number LIMIT 1", UUID.class);
+        UUID booking = jdbc.queryForObject(
+                """
+                INSERT INTO bookings(booking_code,booked_by,room_type_id,assigned_room_id,check_in_date,check_out_date,
+                    checked_out_at,status,total_amount,created_at)
+                SELECT ?,?,room_type_id,id,current_date-3,current_date,now()-interval '1 hour','CHECKED_OUT',0,now()
+                FROM rooms WHERE id=? RETURNING id
+                """,
+                UUID.class,
+                "BK-PMS-" + UUID.randomUUID(),
+                guest,
+                room);
+        return new PmsStay(guest, booking, room);
+    }
+
+    private UUID submitPmsReview(PmsStay stay, int rating, String comment) throws Exception {
+        return uuid(mvc.perform(json(
+                        post("/api/v1/bookings/" + stay.booking() + "/reviews")
+                                .with(user(stay.guest().toString()).roles()),
+                        new CreateReviewRequest(rating, comment)))
+                .andExpect(status().isCreated())
+                .andReturn()
+                .getResponse()
+                .getContentAsByteArray());
+    }
+
+    private UUID importedReview(UUID source) {
+        return jdbc.queryForObject(
+                "SELECT id FROM qm_review WHERE source='PMS_REVIEW' AND external_id=?", UUID.class, source.toString());
+    }
+
+    private UUID createRoomReview(String roomNo, String text) throws Exception {
+        return uuid(mvc.perform(json(
+                        post(API + "/reviews").with(manager()), Map.of("rating", 5, "text", text, "roomNo", roomNo)))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsByteArray());
     }
 
     private UUID createReview(int rating, String text) throws Exception {

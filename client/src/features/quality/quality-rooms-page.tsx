@@ -5,9 +5,10 @@ import { qualityOperations, qualityScoreLabel, type RoomScore } from './quality-
 import { QualityPeriodControl } from './quality-period';
 import { useQualitySearch } from './quality-search';
 import { QualityLoadError } from './quality-shell';
+import { QualityRoomReviewsDrawer } from './quality-room-reviews-drawer';
 
 export function QualityRoomsPage() {
-  const { period, update } = useQualitySearch();
+  const { params, period, update } = useQualitySearch();
   const scores = useQuery({
     queryKey: ['quality', 'rooms', period],
     queryFn: ({ signal }) => qualityOperations.rooms(period, signal),
@@ -18,6 +19,7 @@ export function QualityRoomsPage() {
     rooms.push(score);
     byFloor.set(score.floor, rooms);
   }
+  const selected = scores.data?.find((room) => room.roomId === params.get('room'));
   return (
     <>
       <header className="qm-page-header">
@@ -50,20 +52,37 @@ export function QualityRoomsPage() {
                         : 'negative';
                   return (
                     <li key={room.roomId} className={`qm-${tone}`}>
-                      <strong>Phòng {room.roomNo}</strong>
-                      <span>
-                        {room.score === null
-                          ? 'Chưa có điểm'
-                          : `Điểm ${qualityScoreLabel(room.score)}`}
-                      </span>
-                      <small>{room.complaints30Days} review phàn nàn / 30 ngày</small>
-                      {room.needsInspection && <Tag className="qm-negative">Cần kiểm tra</Tag>}
+                      <button
+                        type="button"
+                        className="qm-room-card"
+                        aria-label={`Xem bình luận phòng ${room.roomNo}`}
+                        onClick={() =>
+                          update({ room: room.roomId, roomPage: undefined, review: undefined })
+                        }
+                      >
+                        <strong>Phòng {room.roomNo}</strong>
+                        <span>
+                          {room.score === null
+                            ? 'Chưa có điểm'
+                            : `Điểm ${qualityScoreLabel(room.score)}`}
+                        </span>
+                        <small>{room.complaints30Days} review phàn nàn / 30 ngày</small>
+                        {room.needsInspection && <Tag className="qm-negative">Cần kiểm tra</Tag>}
+                      </button>
                     </li>
                   );
                 })}
               </ul>
             </section>
           ))}
+      {selected && (
+        <QualityRoomReviewsDrawer
+          key={`${selected.roomId}-${period.from}-${period.to}`}
+          room={selected}
+          period={period}
+          close={() => update({ room: undefined, roomPage: undefined, review: undefined })}
+        />
+      )}
     </>
   );
 }

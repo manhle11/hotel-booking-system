@@ -94,9 +94,10 @@ public class QualityController {
             @RequestParam(required = false) LocalDate to,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) UUID roomId,
             @RequestParam(defaultValue = "false") boolean includeSummary) {
-        var filter =
-                new QualityReviewService.Filter(source, sentiment, aspect, department, rating, q, from, to, page, size);
+        var filter = new QualityReviewService.Filter(
+                source, sentiment, aspect, department, rating, q, from, to, page, size, roomId);
         return includeSummary ? ApiResponse.success(reviews.inbox(filter)) : ApiResponse.success(reviews.list(filter));
     }
 

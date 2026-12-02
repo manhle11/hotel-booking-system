@@ -73,6 +73,116 @@ Với `QM_DEPT_HEAD` và `QM_STAFF`, gán thêm `department_id` từ
 
 ## Giám sát và khôi phục
 
+### Đồng bộ comment của khách trong PMS
+
+Khi `QUALITY_ENABLED=true`, mỗi lượt worker đồng bộ tối đa 32 đánh giá đã
+commit trong `room_type_reviews` nhưng chưa có trong Quality. Cùng cơ chế
+này tự nạp lịch sử khi triển khai hoặc bật lại Quality, rồi tiếp tục nhận
+đánh giá mới. Không gọi model trong request gửi đánh giá của khách.
+
+- Nguồn là `PMS_REVIEW`; `external_id` là UUID đánh giá gốc. Unique key
+  `(source, external_id)` và khóa `FOR UPDATE SKIP LOCKED` ngăn nhập trùng
+  khi chạy lại, khởi động lại hoặc có nhiều worker.
+- Dùng cùng luồng che PII, kiểm tra booking/phòng và luật cảnh báo với
+  các nguồn khác. Giữ nguyên thời điểm gửi đánh giá để thống kê đúng kỳ.
+  Bản đồng bộ không ghi đè nhãn sửa tay, trạng thái phân tích hay ticket
+  đã có. Review bị xóa trước khi đồng bộ không được nhập.
+- Nếu đồng bộ lỗi, transaction nhập batch rollback, log ghi sự kiện
+  `pms_review_sync_failed` không chứa comment hoặc tên khách. Các review
+  Quality đã có vẫn được phân tích; batch PMS được thử lại ở lượt kế tiếp.
+- Khi model lỗi, bản đồng bộ vẫn nằm trong hàng đợi Quality và áp dụng
+  cơ chế retry ABSA hiện có. Review chỉ chấm sao được xử lý mà không gọi AI.
+
+Trong **Hộp thư review**, lọc nguồn **Đánh giá PMS** để kiểm tra. Nếu dashboard
+chưa thấy dữ liệu lịch sử, chọn kỳ có chứa ngày gửi đánh giá gốc. Với lượng
+lớn dữ liệu cũ, chờ hàng đợi được nhập và phân tích qua các batch tiếp theo.
+
+### Mười bình luận thử cho mỗi hạng phòng
+
+Chạy script sau trên database local `hotelbooking_db` sau khi đã bật cầu nối PMS:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.quality.yml exec -T postgres \
+  sh -c 'exec psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
+  < scripts/seed-quality-review-comments.sql
+```
+
+Script thêm 10 đánh giá cho mỗi hạng phòng `ACTIVE`, với tài khoản giả không
+có mật khẩu, booking mã `AI-RV-…` và tên người đánh giá **Khách kiểm thử AI 01–10**.
+Các booking đã checkout có giá trị tiền bằng 0. Review rải trong 28 ngày trước
+lần nạp đầu tiên. Mỗi hạng dùng cùng bộ câu để so sánh kết quả model nhất quán.
+Chạy lại không tạo trùng hoặc đặt lại nội dung review, nhãn sửa tay và ticket.
+Review đã có trước khi nạp được giữ nguyên, nên tổng một hạng có thể lớn hơn 10.
+
+| Ca | Sao | Nội dung chính | Mục tiêu đối chiếu |
+| --- | --- | --- | --- |
+| 01 | 5 | Phòng sạch, khăn và ga thơm | Vệ sinh tích cực |
+| 02 | 5 | Lễ tân nhiệt tình, nhận phòng nhanh | Dịch vụ tích cực |
+| 03 | 5 | Giường êm, điều hòa mát, yên tĩnh | Thoải mái tích cực |
+| 04 | 5 | Phòng bẩn, ga ố, nhà tắm hôi | Tiêu cực dù chấm 5 sao; kiểm tra luật critical |
+| 05 | 4 | Lễ tân khó chịu, không hỗ trợ | Dịch vụ tiêu cực dù sao cao |
+| 06 | 2 | Máy lạnh hỏng, thiếu nước nóng | Tiện nghi tiêu cực và luật điểm thấp |
+| 07 | 3 | Cách âm kém, tiếng ồn | Thoải mái tiêu cực và luật điểm thấp |
+| 08 | 4 | Phòng sạch nhưng bữa sáng kém | Hai khía cạnh trái cảm xúc |
+| 09 | 3 | Vị trí thuận tiện nhưng giá đắt | Vị trí tích cực, giá tiêu cực, luật điểm thấp |
+| 10 | 4 | Mô tả phòng và giờ phục vụ | Trung tính hoặc không xuất khía cạnh |
+
+Đây là mục tiêu đánh giá chất lượng model, không phải nhãn được ghi sẵn vào
+database. Cầu nối tự nhập `PMS_REVIEW` và model thật sinh nhãn, confidence và
+ticket. Chờ các batch worker hoàn tất, mở kỳ 30 ngày và lọc **Đánh giá PMS**.
+
+### Bộ đánh giá AI: năm bình luận cho từng phòng
+
+[Corpus theo phòng](fixtures/room-review-cases.csv) chứa 180 câu khác nhau cho
+36 phòng thực tế, mỗi phòng có 5 ca: tích cực, tiêu cực, trái chiều, trung tính
+và câu khó. Các chủ đề gồm phòng, tiện nghi, vệ sinh, tiếng ồn, nhân viên,
+ăn uống, vị trí, giá và cơ sở vật chất. Ca khó gồm phủ định, nói mỉa, diễn biến
+theo thời gian, không dấu, viết tắt, emoji và số sao trái với nội dung.
+
+Chuẩn bị SQL và phiếu chấm tay bằng Python chuẩn, không cần thêm dependency:
+
+```bash
+python3 scripts/prepare-quality-room-reviews.py \
+  --sql-output /tmp/quality-room-comments.sql \
+  --human-output docs/quality-module/fixtures/room-review-human-rating.csv
+docker compose -f docker-compose.yml -f docker-compose.quality.yml exec -T postgres \
+  sh -c 'exec psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
+  < /tmp/quality-room-comments.sql
+```
+
+Thêm `--rollback` khi tạo SQL để kiểm tra toàn bộ giao dịch mà không lưu.
+Script yêu cầu corpus khớp danh sách phòng hiện tại, kiểm tra 5 câu/phòng
+và không có nội dung trùng. Booking giả có mã `AI-RM-…`, số tiền bằng 0,
+gắn đúng phòng và đã checkout. Review được rải trong 28 ngày trước lúc nạp.
+Không sửa trạng thái phòng đang vận hành. Chạy lại không nhân đôi dữ liệu.
+
+Để tự đánh giá trước khi xem gợi ý, dùng
+[phiếu chấm tay](fixtures/room-review-human-rating.csv): thứ tự câu được xáo,
+ẩn số sao, loại ca, tham chiếu và kết quả AI. Điền `human_aspects`,
+`human_sentiments` và `human_notes` theo nội dung bạn đọc. Với câu vừa khen
+vừa chê cùng một thuộc tính, ghi rõ từng đối tượng hoặc đánh dấu cần duyệt.
+
+Sau khi worker phân tích xong, xuất kết quả riêng để ghép theo `case_id`:
+
+```bash
+python3 scripts/prepare-quality-room-reviews.py \
+  --results-output docs/quality-module/fixtures/room-review-model-results.csv
+```
+
+File kết quả chứa câu gốc, text đã che PII, ý nghĩa dự kiến, nhãn và confidence
+thật từ model, phiên bản model, ID review và số ticket. Có cột `model_summary`
+bằng tiếng Việt để đọc trong bảng tính. Các cột chấm của con người để trống.
+Ý nghĩa dự kiến là tham chiếu soạn cùng dữ liệu giả, chưa phải bộ nhãn chuẩn
+đã được người đánh giá độc lập xác nhận. Phân tích hoàn tất không đồng nghĩa
+model phân loại đúng; nên tách nhận diện khía cạnh, cảm xúc và luật ticket
+khi nhận xét, đồng thời ghi riêng kết quả nhóm câu khó.
+
+Trong **Chất lượng → Theo phòng**, bấm một thẻ phòng để đọc bình luận
+và nhãn AI ngay tại chỗ. Danh sách lọc theo UUID phòng và khoảng ngày
+đang chọn, có phân trang; **Xem chi tiết và ticket** mở review tương ứng.
+API `GET /api/v1/quality/reviews` hỗ trợ thêm `roomId` cùng các bộ lọc
+hiện có, không thay đổi giới hạn quyền xem theo bộ phận.
+
 Actuator cung cấp `GET /actuator/metrics/{tên-metric}` cho tài khoản PMS role
 `MANAGER` có JWT hợp lệ. Health của PMS vẫn theo endpoint hiện có
 `/actuator/health`. Health model được theo dõi riêng qua container hoặc trang

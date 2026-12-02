@@ -51,6 +51,56 @@ class ReviewDemoSeedIntegrationTest {
     }
 
     @Test
+    void qualityCommentFixturesCreateTenPerActiveTypeAndPreserveRepeatedRuns() throws Exception {
+        String qualitySeed = Files.readString(Path.of("../scripts/seed-quality-review-comments.sql"));
+        execute(qualitySeed);
+        long expected = count("SELECT count(*) * 10 FROM room_types WHERE status='ACTIVE'");
+        assertThat(count("SELECT count(*) FROM room_type_reviews")).isEqualTo(expected);
+        assertThat(count("SELECT count(*) FROM bookings WHERE booking_code LIKE 'AI-RV-%'"))
+                .isEqualTo(expected);
+        assertThat(count("SELECT count(*) FROM qm_review")).isZero();
+        assertThat(
+                        count(
+                                """
+                SELECT count(*) FROM room_types t WHERE t.status='ACTIVE' AND (
+                    SELECT count(*) FROM room_type_reviews r WHERE r.room_type_id=t.id
+                )<>10
+                """))
+                .isZero();
+        assertThat(
+                        count(
+                                """
+                SELECT count(*) FROM room_type_reviews r JOIN bookings b ON b.id=r.booking_id
+                LEFT JOIN rooms room ON room.id=b.assigned_room_id
+                WHERE b.status<>'CHECKED_OUT' OR b.room_type_id<>r.room_type_id
+                    OR (room.id IS NOT NULL AND room.room_type_id<>r.room_type_id)
+                    OR r.created_at<b.checked_out_at
+                """))
+                .isZero();
+        execute(
+                "UPDATE room_type_reviews SET comment='Kết quả kiểm thử được giữ lại' WHERE id=(SELECT id FROM room_type_reviews LIMIT 1)");
+        execute(qualitySeed);
+        assertThat(count("SELECT count(*) FROM room_type_reviews")).isEqualTo(expected);
+        assertThat(count("SELECT count(*) FROM room_type_reviews WHERE comment='Kết quả kiểm thử được giữ lại'"))
+                .isOne();
+        assertThat(count("SELECT count(*) FROM user_roles WHERE user_id='dcce3711-5a24-5d84-abf3-439e2aba3911'"))
+                .isZero();
+    }
+
+    @Test
+    void qualityCommentFixturesRejectConflictingIdentityWithoutAddingBookings() throws Exception {
+        execute(
+                "INSERT INTO users(email,full_name) VALUES ('quality.review.seed@example.test','Existing test identity')");
+        String qualitySeed = Files.readString(Path.of("../scripts/seed-quality-review-comments.sql"));
+        assertThatThrownBy(() -> execute(qualitySeed))
+                .isInstanceOf(SQLException.class)
+                .hasMessageContaining("Conflicting AI review demo identity");
+        assertThat(count("SELECT count(*) FROM bookings WHERE booking_code LIKE 'AI-RV-%'"))
+                .isZero();
+        assertThat(count("SELECT count(*) FROM room_type_reviews")).isZero();
+    }
+
+    @Test
     void freshSeedUsesValidAccountUuidsAndRepeatedRunsPreserveTestResults() throws Exception {
         execute(seed);
         assertDemoCounts();

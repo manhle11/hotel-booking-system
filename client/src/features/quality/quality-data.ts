@@ -52,6 +52,7 @@ export interface Period {
 
 export interface ReviewFilters extends Period {
   page: number;
+  roomId?: string;
   source?: string;
   sentiment?: string;
   aspect?: string;

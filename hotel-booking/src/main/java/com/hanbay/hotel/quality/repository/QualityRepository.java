@@ -212,7 +212,7 @@ public class QualityRepository {
         return (rs, n) -> new Review(
                 uuid(rs, "id"),
                 Source.valueOf(rs.getString("source")),
-                text.clean(rs.getString("external_id")),
+                externalId(rs),
                 uuid(rs, "booking_id"),
                 uuid(rs, "room_id"),
                 rs.getString("room_no"),
@@ -225,6 +225,15 @@ public class QualityRepository {
                 instant(rs, "analyzed_at"),
                 instant(rs, "created_at"),
                 rs.getLong("version"));
+    }
+
+    private String externalId(ResultSet rs) throws SQLException {
+        String value = rs.getString("external_id");
+        // A PMS review UUID can contain digit runs that resemble a guest phone number.
+        if ("PMS_REVIEW".equals(rs.getString("source"))
+                && value != null
+                && value.matches("(?i)[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")) return value;
+        return text.clean(value);
     }
 
     private RowMapper<Aspect> aspectMapper() {

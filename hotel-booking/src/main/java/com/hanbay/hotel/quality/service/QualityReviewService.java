@@ -9,6 +9,7 @@ import com.hanbay.hotel.quality.repository.QualityRepository;
 import com.hanbay.hotel.quality.rules.RuleEngine;
 import java.sql.Timestamp;
 import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -37,7 +38,8 @@ public class QualityReviewService {
             LocalDate from,
             LocalDate to,
             int page,
-            int size) {}
+            int size,
+            UUID roomId) {}
 
     public PageResponse<Review> list(Filter filter) {
         return list(filter, access.analytics());
@@ -53,6 +55,10 @@ public class QualityReviewService {
             throw QualityException.invalid("Bộ lọc hoặc phân trang không hợp lệ");
         var p = store.params(scope);
         StringBuilder where = new StringBuilder();
+        if (filter.roomId() != null) {
+            where.append(" AND r.room_id=:room");
+            p.addValue("room", filter.roomId());
+        }
         if (filter.source() != null) {
             where.append(" AND r.source=:source");
             p.addValue("source", filter.source().name());
@@ -199,6 +205,16 @@ public class QualityReviewService {
     /** Used only by authenticated ingestion adapters and survey transaction, never called directly by controllers. */
     @Transactional
     public Review createInternal(CreateReview request, Source source) {
+        return createInternal(request, source, null);
+    }
+
+    /** Called by the PMS review bridge to retain the original submission timestamp. */
+    @Transactional
+    public Review createPmsReview(CreateReview request, Instant createdAt) {
+        return createInternal(request, Source.PMS_REVIEW, Objects.requireNonNull(createdAt));
+    }
+
+    private Review createInternal(CreateReview request, Source source, Instant originalCreatedAt) {
         if (request.rating() != null && (request.rating() < 1 || request.rating() > 5))
             throw QualityException.invalid("Số sao phải từ 1 đến 5");
         if (request.text() != null && request.text().length() > 16000)
@@ -253,9 +269,11 @@ public class QualityReviewService {
             throw QualityException.invalid("Ngày đánh giá không hợp lệ");
         }
         var now = Timestamp.from(instant);
-        var created = date == null || date.equals(today)
-                ? now
-                : Timestamp.from(date.atStartOfDay(clock.getZone()).toInstant());
+        var created = originalCreatedAt != null
+                ? Timestamp.from(originalCreatedAt)
+                : date == null || date.equals(today)
+                        ? now
+                        : Timestamp.from(date.atStartOfDay(clock.getZone()).toInstant());
         var p = new MapSqlParameterSource()
                 .addValue("source", source.name())
                 .addValue("external", request.externalId())

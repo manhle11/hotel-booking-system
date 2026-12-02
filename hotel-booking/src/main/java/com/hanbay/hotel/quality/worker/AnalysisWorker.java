@@ -2,6 +2,7 @@ package com.hanbay.hotel.quality.worker;
 
 import com.hanbay.hotel.quality.client.AbsaClient;
 import com.hanbay.hotel.quality.service.QualityAggregation;
+import com.hanbay.hotel.quality.service.QualityPmsReviewSync;
 import com.hanbay.hotel.quality.worker.AnalysisTransactions.Job;
 import java.util.ArrayList;
 import java.util.List;
@@ -20,6 +21,7 @@ public class AnalysisWorker {
     private final AnalysisTransactions transactions;
     private final AbsaClient absa;
     private final QualityAggregation aggregation;
+    private final QualityPmsReviewSync pmsReviews;
     private final AtomicBoolean running = new AtomicBoolean();
 
     @Value("${quality.enabled:false}")
@@ -34,6 +36,7 @@ public class AnalysisWorker {
         if (!running.compareAndSet(false, true)) return;
         boolean changed = false;
         try {
+            syncPmsReviews();
             var group = new ArrayList<Job>();
             int chars = 0;
             for (Job job : transactions.claim()) {
@@ -61,6 +64,17 @@ public class AnalysisWorker {
             } finally {
                 running.set(false);
             }
+        }
+    }
+
+    private void syncPmsReviews() {
+        try {
+            pmsReviews.syncBatch();
+        } catch (RuntimeException error) {
+            LOGGER.atWarn()
+                    .addKeyValue("quality_event", "pms_review_sync_failed")
+                    .addKeyValue("exception", error.getClass().getSimpleName())
+                    .log("Không đồng bộ được đánh giá khách sang Quality; sẽ thử lại ở lượt kế tiếp");
         }
     }
 

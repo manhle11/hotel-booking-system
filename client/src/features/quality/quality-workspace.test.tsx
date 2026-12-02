@@ -2,7 +2,7 @@
 
 import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -157,6 +157,128 @@ describe('quality workspace', () => {
     expect(room).toHaveTextContent('Cần kiểm tra');
     expect(screen.getByText('Phòng 101').closest('li')).toHaveTextContent('Chưa có điểm');
     expect(screen.getAllByText('Cần kiểm tra', { exact: true })).toHaveLength(1);
+  });
+
+  it('opens the room comments in place and keeps the room when reading review details', async () => {
+    const room = {
+      roomId: id,
+      roomNo: '406',
+      floor: 4,
+      pos: 1,
+      neg: 1,
+      neu: 0,
+      score: 0,
+      complaints30Days: 1,
+      needsInspection: false,
+    };
+    vi.spyOn(qualityOperations, 'rooms').mockResolvedValue([room]);
+    const inbox = vi.spyOn(qualityApi, 'inbox').mockResolvedValue({
+      content: [{ review, aspects: [roomAspect], ticketStatuses: ['OPEN'] }],
+      page: 0,
+      size: 15,
+      totalElements: 1,
+      totalPages: 1,
+      first: true,
+      last: true,
+    });
+    vi.spyOn(qualityApi, 'detail').mockResolvedValue({
+      review,
+      aspects: [roomAspect],
+      tickets: [],
+      bookingCode: 'BK-ROOM-406',
+      replyDraft: { text: null, version: 0, savedAt: null },
+    });
+    show('/quality/rooms?from=2026-01-01&to=2026-01-31');
+    fireEvent.click(await screen.findByRole('button', { name: 'Xem bình luận phòng 406' }));
+    const drawer = await screen.findByRole('dialog', { name: 'Bình luận phòng 406' });
+    expect(await within(drawer).findByText(review.text)).toBeVisible();
+    expect(within(drawer).getByText('Độ tin cậy 62%')).toBeVisible();
+    expect(within(drawer).getByText(/Cần xác nhận/)).toBeVisible();
+    expect(inbox).toHaveBeenLastCalledWith(
+      { ...range, roomId: id, page: 0 },
+      expect.any(AbortSignal),
+    );
+    expect(screen.getByLabelText('Bộ lọc URL')).toHaveTextContent(`room=${id}`);
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Xem chi tiết và ticket' }));
+    // Ant Design reuses its title ID in NODE_ENV=test, so locate the nested drawer by its content.
+    const booking = await screen.findByText('BK-ROOM-406');
+    const detail = booking.closest('[role="dialog"]') as HTMLElement;
+    expect(booking).toBeVisible();
+    fireEvent.click(within(detail).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByText('BK-ROOM-406')).not.toBeInTheDocument());
+    expect(screen.getByRole('dialog', { name: 'Bình luận phòng 406' })).toBeVisible();
+    expect(screen.getByLabelText('Bộ lọc URL')).toHaveTextContent(`room=${id}`);
+  });
+
+  it('paginates room comments and restores the selected room from the URL', async () => {
+    vi.spyOn(qualityOperations, 'rooms').mockResolvedValue([
+      {
+        roomId: id,
+        roomNo: '406',
+        floor: 4,
+        pos: 1,
+        neg: 1,
+        neu: 0,
+        score: 0,
+        complaints30Days: 1,
+        needsInspection: false,
+      },
+    ]);
+    const inbox = vi.spyOn(qualityApi, 'inbox').mockResolvedValue({
+      content: [{ review, aspects: [], ticketStatuses: [] }],
+      page: 0,
+      size: 15,
+      totalElements: 16,
+      totalPages: 2,
+      first: true,
+      last: false,
+    });
+    show(`/quality/rooms?from=2026-01-01&to=2026-01-31&room=${id}`);
+    const drawer = await screen.findByRole('dialog', { name: 'Bình luận phòng 406' });
+    expect(await within(drawer).findByText('16 bình luận trong kỳ')).toBeVisible();
+    fireEvent.click(within(drawer).getByTitle('2'));
+    await waitFor(() =>
+      expect(inbox).toHaveBeenLastCalledWith(
+        { ...range, roomId: id, page: 1 },
+        expect.any(AbortSignal),
+      ),
+    );
+    expect(screen.getByLabelText('Bộ lọc URL')).toHaveTextContent('roomPage=2');
+  });
+
+  it('retries failed room comments and explains an empty selected period', async () => {
+    vi.spyOn(qualityOperations, 'rooms').mockResolvedValue([
+      {
+        roomId: id,
+        roomNo: '406',
+        floor: 4,
+        pos: 0,
+        neg: 0,
+        neu: 0,
+        score: null,
+        complaints30Days: 0,
+        needsInspection: false,
+      },
+    ]);
+    const inbox = vi
+      .spyOn(qualityApi, 'inbox')
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue({
+        content: [],
+        page: 0,
+        size: 15,
+        totalElements: 0,
+        totalPages: 0,
+        first: true,
+        last: true,
+      });
+    show(`/quality/rooms?from=2026-01-01&to=2026-01-31&room=${id}`);
+    const drawer = await screen.findByRole('dialog', { name: 'Bình luận phòng 406' });
+    fireEvent.click(await within(drawer).findByRole('button', { name: 'Thử lại' }));
+    expect(
+      await within(drawer).findByText(/Chưa có bình luận của phòng này trong kỳ/),
+    ).toBeVisible();
+    expect(inbox).toHaveBeenCalledTimes(2);
   });
 
   it('opens a heatmap value and links to an aspect and dates in the inbox', async () => {
