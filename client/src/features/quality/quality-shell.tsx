@@ -42,6 +42,7 @@ export function QualityShell() {
     { path: ROUTE_PATHS.qualityTickets, label: 'Ticket', visible: true },
     { path: ROUTE_PATHS.qualityAspects, label: 'Khía cạnh', visible: !staffOnly },
     { path: ROUTE_PATHS.qualityRooms, label: 'Theo phòng', visible: !staffOnly },
+    { path: ROUTE_PATHS.qualityRoomCategories, label: 'Theo hạng phòng', visible: !staffOnly },
     { path: ROUTE_PATHS.qualityReports, label: 'Báo cáo', visible: !staffOnly },
     { path: ROUTE_PATHS.qualitySettings, label: 'Cài đặt', visible: isAdmin },
     { path: ROUTE_PATHS.qualityImport, label: 'Nhập từ tệp', visible: canImport },

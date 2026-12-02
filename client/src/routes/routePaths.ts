@@ -20,6 +20,7 @@ export const ROUTE_PATHS = {
   qualityTickets: '/quality/tickets',
   qualityAspects: '/quality/aspects',
   qualityRooms: '/quality/rooms',
+  qualityRoomCategories: '/quality/room-categories',
   qualityReports: '/quality/reports',
   qualitySettings: '/quality/settings',
   qualityImport: '/quality/import',

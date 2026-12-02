@@ -316,6 +316,14 @@ export type RoomScore = {
   needsInspection: boolean;
 };
 
+export type RoomCategoryScore = {
+  categoryId: string | null;
+  name: string;
+  reviews: number;
+  positivePercent: number | null;
+  topIssue: string | null;
+};
+
 export type AspectDetail = {
   aspect: CatalogAspect;
   trend: Score[];
@@ -363,6 +371,8 @@ export const qualityOperations = {
     get<AspectDetail>(`/aspects/${encodeURIComponent(code)}`, period, signal),
   rooms: (period: Period, signal?: AbortSignal) =>
     get<RoomScore[]>('/rooms/scores', period, signal),
+  roomCategories: (period: Period, signal?: AbortSignal) =>
+    get<RoomCategoryScore[]>('/room-categories/scores', period, signal),
   report: (type: ReportType, period: Period, signal?: AbortSignal) =>
     get<QualityReport>('/reports', { type, ...period }, signal),
   exportReport: async (type: ReportType, period: Period, format: 'pdf' | 'xlsx') =>

@@ -277,6 +277,60 @@ public class QualityStatisticsService {
                         });
     }
 
+    public List<RoomCategoryScore> roomCategories(LocalDate from, LocalDate to) {
+        var parameters = range(access.analytics(), from, to);
+        return store.jdbc()
+                .query(
+                        """
+                WITH scoped_reviews AS (
+                    SELECT r.id,r.status,rt.category_id
+                    FROM qm_review r
+                    LEFT JOIN bookings b ON b.id=r.booking_id
+                    LEFT JOIN rooms rm ON rm.id=r.room_id
+                    JOIN room_types rt ON rt.id=COALESCE(b.room_type_id,rm.room_type_id)
+                    WHERE r.created_at>=:from AND r.created_at<:to AND
+                """
+                                + QualityRepository.reviewScope()
+                                + """
+                ), review_counts AS (
+                    SELECT category_id,COUNT(*) AS reviews FROM scoped_reviews GROUP BY category_id
+                ), aspect_counts AS (
+                    SELECT r.category_id,c.label_vi,c.model_index,
+                        COUNT(*) FILTER (WHERE COALESCE(a.corrected_sentiment,a.sentiment)='POSITIVE') AS pos,
+                        COUNT(*) FILTER (WHERE COALESCE(a.corrected_sentiment,a.sentiment)='NEGATIVE') AS neg,
+                        COUNT(*) FILTER (WHERE COALESCE(a.corrected_sentiment,a.sentiment)='NEUTRAL') AS neu
+                    FROM scoped_reviews r
+                    JOIN qm_review_aspect a ON a.review_id=r.id
+                    JOIN qm_aspect_catalog c ON c.code=a.aspect_code
+                    WHERE r.status='ANALYZED' AND (:global OR c.department_id=:dept)
+                    GROUP BY r.category_id,c.label_vi,c.model_index
+                ), sentiment_summary AS (
+                    SELECT category_id,
+                        100.0 * SUM(pos)::double precision / NULLIF(SUM(pos+neg+neu),0) AS positive_percent,
+                        (ARRAY_AGG(label_vi ORDER BY neg DESC,model_index) FILTER (WHERE neg>0))[1] AS top_issue
+                    FROM aspect_counts GROUP BY category_id
+                ), category_ids AS (
+                    SELECT category_id FROM room_types WHERE status='ACTIVE'
+                    UNION
+                    SELECT category_id FROM review_counts
+                )
+                SELECT g.category_id,COALESCE(c.name,'Chưa phân hạng') AS name,
+                    COALESCE(r.reviews,0) AS reviews,s.positive_percent,s.top_issue
+                FROM category_ids g
+                LEFT JOIN room_categories c ON c.id=g.category_id
+                LEFT JOIN review_counts r ON r.category_id IS NOT DISTINCT FROM g.category_id
+                LEFT JOIN sentiment_summary s ON s.category_id IS NOT DISTINCT FROM g.category_id
+                ORDER BY c.name NULLS LAST,c.code
+                """,
+                        parameters,
+                        (rs, n) -> new RoomCategoryScore(
+                                rs.getObject("category_id", UUID.class),
+                                rs.getString("name"),
+                                rs.getLong("reviews"),
+                                rs.getObject("positive_percent", Double.class),
+                                rs.getString("top_issue")));
+    }
+
     public AspectDetail aspect(String code, LocalDate from, LocalDate to) {
         Scope scope = access.analytics();
         Catalog catalog = store.catalog().stream()

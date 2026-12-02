@@ -171,6 +171,9 @@ public final class QualityModels {
             long complaints30Days,
             boolean needsInspection) {}
 
+    public record RoomCategoryScore(
+            UUID categoryId, String name, long reviews, Double positivePercent, String topIssue) {}
+
     public record Overview(
             long reviews,
             long negativeReviews,

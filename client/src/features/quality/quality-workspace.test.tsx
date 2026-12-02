@@ -15,6 +15,7 @@ import {
 } from './quality-data';
 import { QualityOverviewPage } from './quality-overview-page';
 import { QualityReviewsPage } from './quality-reviews-page';
+import { QualityRoomCategoriesPage } from './quality-room-categories-page';
 import { QualityRoomsPage } from './quality-rooms-page';
 import { readQualityPeriod } from './quality-search';
 import { TicketSla } from './quality-tickets-page';
@@ -60,6 +61,7 @@ function show(path: string) {
             <Route path="/quality" element={<QualityOverviewPage />} />
             <Route path="/quality/reviews" element={<QualityReviewsPage />} />
             <Route path="/quality/rooms" element={<QualityRoomsPage />} />
+            <Route path="/quality/room-categories" element={<QualityRoomCategoriesPage />} />
           </Route>
         </Routes>
       </MemoryRouter>
@@ -157,6 +159,65 @@ describe('quality workspace', () => {
     expect(room).toHaveTextContent('Cần kiểm tra');
     expect(screen.getByText('Phòng 101').closest('li')).toHaveTextContent('Chưa có điểm');
     expect(screen.getAllByText('Cần kiểm tra', { exact: true })).toHaveLength(1);
+  });
+
+  it('shows category sentiment, review counts and the top issue for the selected period', async () => {
+    const superior = {
+      categoryId: id,
+      name: 'Superior',
+      reviews: 12,
+      positivePercent: 82.5,
+      topIssue: 'Vệ sinh – Phòng',
+    };
+    const categories = vi
+      .spyOn(qualityOperations, 'roomCategories')
+      .mockResolvedValueOnce([
+        superior,
+        {
+          categoryId: departmentId,
+          name: 'Suite',
+          reviews: 0,
+          positivePercent: null,
+          topIssue: null,
+        },
+        {
+          categoryId: 'standard',
+          name: 'Standard',
+          reviews: 5,
+          positivePercent: 42.5,
+          topIssue: 'Tiện nghi phòng',
+        },
+      ])
+      .mockResolvedValueOnce([superior])
+      .mockResolvedValueOnce([]);
+
+    show('/quality/room-categories?from=2026-01-01&to=2026-01-31');
+    const bar = await screen.findByRole('progressbar', { name: 'Tỷ lệ tích cực của Superior' });
+    expect(bar).toHaveAttribute('value', '82.5');
+    const rowNames = () => screen.getAllByRole('rowheader').map((row) => row.textContent);
+    expect(rowNames()).toEqual(['Standard', 'Superior', 'Suite']);
+    const row = screen.getByRole('row', { name: /Superior/ });
+    expect(within(row).getByRole('cell', { name: '12' })).toBeVisible();
+    expect(within(row).getByText('Vệ sinh – Phòng')).toBeVisible();
+    expect(screen.getByText('Chưa có dữ liệu cảm xúc')).toBeVisible();
+    expect(categories).toHaveBeenCalledWith(range, expect.any(AbortSignal));
+
+    fireEvent.change(screen.getByRole('combobox', { name: 'Sắp xếp' }), {
+      target: { value: 'highest' },
+    });
+    expect(rowNames()).toEqual(['Superior', 'Standard', 'Suite']);
+    fireEvent.click(screen.getByRole('radio', { name: 'Dưới 80%' }));
+    expect(rowNames()).toEqual(['Standard']);
+    expect(categories).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: '90 ngày' }));
+    expect(await screen.findByText('Không có hạng phòng phù hợp với bộ lọc.')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Xem tất cả' }));
+    expect(rowNames()).toEqual(['Superior']);
+
+    fireEvent.click(screen.getByRole('button', { name: '180 ngày' }));
+    expect(await screen.findByText('Chưa có hạng phòng để thống kê.')).toBeVisible();
+    expect(categories).toHaveBeenCalledTimes(3);
   });
 
   it('opens the room comments in place and keeps the room when reading review details', async () => {

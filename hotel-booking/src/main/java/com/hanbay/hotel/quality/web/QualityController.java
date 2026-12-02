@@ -82,6 +82,12 @@ public class QualityController {
         return ApiResponse.success(statistics.rooms(start(from, to), end(to), null));
     }
 
+    @GetMapping("/room-categories/scores")
+    public ApiResponse<List<RoomCategoryScore>> roomCategories(
+            @RequestParam(required = false) LocalDate from, @RequestParam(required = false) LocalDate to) {
+        return ApiResponse.success(statistics.roomCategories(start(from, to), end(to)));
+    }
+
     @GetMapping("/reviews")
     public ApiResponse<?> inbox(
             @RequestParam(required = false) Source source,

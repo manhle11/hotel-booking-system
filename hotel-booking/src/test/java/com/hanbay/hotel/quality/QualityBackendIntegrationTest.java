@@ -9,6 +9,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.serviceUnavailable
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.hanbay.hotel.quality.domain.QualityModels.RuleType.*;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.groups.Tuple.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
@@ -16,6 +17,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
+import com.hanbay.hotel.quality.domain.QualityModels.RoomCategoryScore;
 import com.hanbay.hotel.quality.monitoring.QualityMetrics;
 import com.hanbay.hotel.quality.notify.NotificationService;
 import com.hanbay.hotel.quality.rules.PeriodicQualityRules;
@@ -265,6 +267,95 @@ class QualityBackendIntegrationTest {
         mvc.perform(get(API + "/reviews")
                         .with(user(staff.toString()).roles("HOUSEKEEPER"))
                         .param("roomId", room.toString()))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void roomCategoryScoresGroupRoomTypesAndRespectReviewDateAndDepartment() throws Exception {
+        var rooms = jdbc.queryForList(
+                """
+                SELECT DISTINCT ON (rt.id) rm.room_number
+                FROM rooms rm JOIN room_types rt ON rt.id=rm.room_type_id
+                JOIN room_categories c ON c.id=rt.category_id
+                WHERE c.code='SUPERIOR' ORDER BY rt.id,rm.room_number
+                """,
+                String.class);
+        UUID first = createRoomReview(rooms.get(0), "Phòng còn bụi nhưng nhân viên hỗ trợ tốt");
+        UUID second = createRoomReview(rooms.get(1), "Phòng bẩn và nhân viên cần hỗ trợ nhanh hơn");
+        createRoomReview(rooms.get(0), "Đánh giá ngoài kỳ");
+        UUID bookingOnly = createReview(5, "Đánh giá có thông tin đặt phòng");
+        jdbc.update("UPDATE qm_review SET booking_id=? WHERE id=?", pmsStay().booking(), bookingOnly);
+        jdbc.update(
+                "UPDATE qm_review SET created_at=TIMESTAMPTZ '2026-01-01 17:00:00+00' WHERE id IN (?,?,?)",
+                first,
+                second,
+                bookingOnly);
+        jdbc.update(
+                "UPDATE qm_review SET status='ANALYZED',analyzed_at=now(),next_attempt_at=NULL WHERE id IN (?,?)",
+                first,
+                second);
+        jdbc.update(
+                """
+                INSERT INTO qm_review_aspect(review_id,aspect_code,sentiment,confidence,model_version)
+                VALUES (?,?,'NEGATIVE',0.9,?), (?,?,'POSITIVE',0.9,?),
+                       (?,?,'POSITIVE',0.9,?), (?,?,'NEGATIVE',0.9,?)
+                """,
+                first,
+                CLEAN,
+                MODEL,
+                first,
+                SERVICE,
+                MODEL,
+                second,
+                CLEAN,
+                MODEL,
+                second,
+                SERVICE,
+                MODEL);
+        jdbc.update(
+                """
+                UPDATE qm_review_aspect SET corrected_sentiment='NEGATIVE',corrected_by=?,corrected_at=now()
+                WHERE review_id=? AND aspect_code=?
+                """,
+                manager,
+                second,
+                CLEAN);
+
+        String endpoint = API + "/room-categories/scores";
+        var allCategories = mvc.perform(get(endpoint)
+                        .with(manager())
+                        .param("from", "2026-01-02")
+                        .param("to", "2026-01-02"))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsByteArray();
+        assertThat(json.treeToValue(json.readTree(allCategories).path("data"), RoomCategoryScore[].class))
+                .extracting(
+                        RoomCategoryScore::name,
+                        RoomCategoryScore::reviews,
+                        RoomCategoryScore::positivePercent,
+                        RoomCategoryScore::topIssue)
+                .contains(
+                        tuple("Superior", 2L, 25.0, "Vệ sinh – Phòng"),
+                        tuple("Standard", 1L, null, null),
+                        tuple("Deluxe", 0L, null, null));
+        var departmentCategories = mvc.perform(get(endpoint)
+                        .with(user(unrelated.toString()).roles("RECEPTIONIST"))
+                        .param("from", "2026-01-02")
+                        .param("to", "2026-01-02"))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsByteArray();
+        assertThat(json.treeToValue(json.readTree(departmentCategories).path("data"), RoomCategoryScore[].class))
+                .extracting(
+                        RoomCategoryScore::name,
+                        RoomCategoryScore::reviews,
+                        RoomCategoryScore::positivePercent,
+                        RoomCategoryScore::topIssue)
+                .contains(tuple("Superior", 2L, 50.0, "Chung – Dịch vụ"), tuple("Standard", 0L, null, null));
+        mvc.perform(get(endpoint).with(user(staff.toString()).roles("HOUSEKEEPER")))
                 .andExpect(status().isForbidden());
     }
 

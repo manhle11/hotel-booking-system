@@ -212,6 +212,14 @@ export const router = createBrowserRouter([
                 },
               },
               {
+                path: ROUTE_PATHS.qualityRoomCategories,
+                lazy: async () => {
+                  const { QualityRoomCategoriesPage } =
+                    await import('@features/quality/quality-room-categories-page');
+                  return { Component: QualityRoomCategoriesPage };
+                },
+              },
+              {
                 path: ROUTE_PATHS.qualityReports,
                 lazy: async () => {
                   const { QualityReportsPage } =
