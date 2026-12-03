@@ -12,12 +12,14 @@ import {
   type Aspect,
   type QualityScope,
   type Review,
+  type TicketDetail,
 } from './quality-data';
 import { QualityOverviewPage } from './quality-overview-page';
 import { QualityReviewsPage } from './quality-reviews-page';
 import { QualityRoomCategoriesPage } from './quality-room-categories-page';
 import { QualityRoomsPage } from './quality-rooms-page';
 import { readQualityPeriod } from './quality-search';
+import { QualityTicketDetailPage } from './quality-ticket-detail-page';
 import { TicketSla } from './quality-tickets-page';
 
 const range = { from: '2026-01-01', to: '2026-01-31' };
@@ -44,6 +46,34 @@ const review: Review = {
   stayDate: '2026-01-17',
   bookingId: id,
 };
+const ticketDetail: TicketDetail = {
+  ticket: {
+    id,
+    code: 'QM-337',
+    title: 'Kiểm tra phòng',
+    departmentId,
+    status: 'OPEN',
+    severity: 'HIGH',
+    reviewId: id,
+    aspectCode: roomAspect.code,
+    createdAt: review.createdAt,
+    slaDueAt: review.createdAt,
+    version: 2,
+    assigneeId: null,
+    rootCause: null,
+    actionTaken: null,
+    dismissalReason: null,
+    guestReply: null,
+    resolvedAt: null,
+  },
+  review,
+  events: [],
+  allowedStatuses: ['IN_PROGRESS'],
+  staffNames: {},
+  departmentName: 'Lễ tân',
+  suggestedDepartment: { id: 'housekeeping', name: 'Buồng phòng' },
+  reviewAspect: roomAspect,
+};
 
 function CurrentLocation() {
   const { search } = useLocation();
@@ -62,6 +92,7 @@ function show(path: string) {
             <Route path="/quality/reviews" element={<QualityReviewsPage />} />
             <Route path="/quality/rooms" element={<QualityRoomsPage />} />
             <Route path="/quality/room-categories" element={<QualityRoomCategoriesPage />} />
+            <Route path="/quality/tickets/:id" element={<QualityTicketDetailPage />} />
           </Route>
         </Routes>
       </MemoryRouter>
@@ -126,6 +157,69 @@ describe('quality workspace', () => {
     expect(screen.getByText(/Quá SLA/)).toHaveClass('qm-negative');
     rerender(<TicketSla ticket={{ ...ticket, status: 'RESOLVED' }} />);
     expect(screen.getByText('Đã xử lý')).toBeVisible();
+  });
+
+  it('shows the current department and saves a suggested transfer with handling notes', async () => {
+    const detail = ticketDetail;
+    const transferred = { ...detail.ticket, departmentId: 'housekeeping', version: 3 };
+    vi.spyOn(qualityOperations, 'ticket')
+      .mockResolvedValueOnce(detail)
+      .mockResolvedValue({
+        ...detail,
+        ticket: transferred,
+        departmentName: 'Buồng phòng',
+        suggestedDepartment: null,
+      });
+    vi.spyOn(qualityOperations, 'assignees').mockResolvedValue([]);
+    const patch = vi.spyOn(qualityOperations, 'patchTicket').mockResolvedValue(transferred);
+    show(`/quality/tickets/${id}`);
+
+    expect(await screen.findByText('Lễ tân', { exact: true })).toBeVisible();
+    expect(screen.getByText('Chờ bộ phận tiếp nhận')).toBeVisible();
+    fireEvent.click(screen.getByRole('checkbox', { name: /Chuyển đến Buồng phòng/ }));
+    fireEvent.change(screen.getByLabelText('Nguyên nhân gốc (tùy chọn)'), {
+      target: { value: 'Sàn còn bụi' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu xử lý' }));
+    expect(await screen.findByText('Buồng phòng', { exact: true })).toBeVisible();
+    expect(patch).toHaveBeenCalledWith(
+      id,
+      expect.objectContaining({
+        version: 2,
+        routeDepartmentId: 'housekeeping',
+        rootCause: 'Sàn còn bụi',
+      }),
+    );
+  });
+
+  it('shows a handling checklist and confirms label errors without inventing a result', async () => {
+    const reason = 'Khách khen vệ sinh phòng tắm.';
+    const closed = { ...ticketDetail.ticket, status: 'CLOSED' as const, dismissalReason: reason };
+    vi.spyOn(qualityOperations, 'ticket')
+      .mockResolvedValueOnce(ticketDetail)
+      .mockResolvedValue({ ...ticketDetail, ticket: closed, allowedStatuses: ['IN_PROGRESS'] });
+    vi.spyOn(qualityOperations, 'assignees').mockResolvedValue([]);
+    const dismiss = vi.spyOn(qualityOperations, 'dismissTicket').mockResolvedValue(closed);
+    show(`/quality/tickets/${id}`);
+
+    const suggestions = await screen.findByText('Gợi ý các bước xử lý');
+    expect(suggestions.parentElement).toHaveTextContent('Vệ sinh lại khu vực');
+    expect(screen.getByLabelText('Kết quả xử lý')).toHaveValue('');
+    fireEvent.click(suggestions);
+    fireEvent.click(screen.getByRole('button', { name: /Ghi đã thực hiện: Vệ sinh lại/ }));
+    expect(screen.getByLabelText('Kết quả xử lý')).toHaveValue(
+      'Đã vệ sinh lại khu vực khách phản ánh.',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Đóng do nhãn sai' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Đóng do nhãn sai' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Xác nhận đóng' }));
+    expect(await within(dialog).findByText('Nhập lý do xác nhận nhãn sai.')).toBeInTheDocument();
+    expect(dismiss).not.toHaveBeenCalled();
+    fireEvent.change(within(dialog).getByLabelText('Lý do đóng'), { target: { value: reason } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Xác nhận đóng' }));
+    expect(await screen.findByText('Lý do đóng', { selector: '.ant-alert-title' })).toBeVisible();
+    expect(screen.getByText(reason, { selector: '.ant-alert-description' })).toBeVisible();
+    expect(dismiss).toHaveBeenCalledWith(id, { version: 2, reason, correction: undefined });
   });
 
   it('groups physical rooms by floor and flags only rooms that need inspection', async () => {

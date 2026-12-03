@@ -336,8 +336,7 @@ public class QualityReviewService {
         if (rows.isEmpty()) throw QualityException.missing();
         UUID review = (UUID) rows.get(0).get("review_id");
         store.review(review, scope);
-        store.jdbc()
-                .queryForObject("SELECT id FROM qm_review WHERE id=:id FOR UPDATE", Map.of("id", review), UUID.class);
+        store.lockReview(review);
         UUID department = store
                 .jdbc()
                 .query(

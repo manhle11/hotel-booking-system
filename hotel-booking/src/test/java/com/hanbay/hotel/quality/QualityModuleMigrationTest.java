@@ -142,7 +142,7 @@ class QualityModuleMigrationTest {
         var before = snapshots(old, tables);
         var checksums = old.queryForList("SELECT version, checksum FROM flyway_schema_history ORDER BY installed_rank");
         var migration = flyway(url, null);
-        assertThat(migration.migrate().migrationsExecuted).isEqualTo(7);
+        assertThat(migration.migrate().migrationsExecuted).isEqualTo(8);
         assertThat(snapshots(old, tables)).isEqualTo(before);
         assertThat(old.queryForList(
                         "SELECT version, checksum FROM flyway_schema_history WHERE version <= ? ORDER BY installed_rank",
@@ -254,16 +254,23 @@ class QualityModuleMigrationTest {
     }
 
     @Test
-    void resolvedTicketsRequireBothRootCauseAndActionAndEventsRequireObjects() {
-        UUID ticket = ticket(null, null, department("HOUSEKEEPING"));
+    void ticketCompletionRequiresAResultOrALabelDismissalAndEventsRequireObjects() {
+        UUID department = department("HOUSEKEEPING");
+        UUID ticket = ticket(null, null, department);
         assertSqlState(
                 "23514", "UPDATE qm_ticket SET status='RESOLVED', resolved_at=CURRENT_TIMESTAMP WHERE id=?", ticket);
         assertSqlState(
                 "23514",
-                "UPDATE qm_ticket SET status='RESOLVED', root_cause=' ', action_taken='Đã xử lý', resolved_at=CURRENT_TIMESTAMP WHERE id=?",
+                "UPDATE qm_ticket SET status='RESOLVED', action_taken=' ', resolved_at=CURRENT_TIMESTAMP WHERE id=?",
                 ticket);
+        String dismiss =
+                "UPDATE qm_ticket SET status='CLOSED', dismissal_reason=?, resolved_at=CURRENT_TIMESTAMP WHERE id=?";
+        assertSqlState("23514", dismiss, "Nhãn sai", ticket);
+        UUID mislabeled = ticket(review("Phòng sạch."), CLEANLINESS, department);
+        assertSqlState("23514", dismiss, " ", mislabeled);
+        jdbc.update(dismiss, "Nhãn sai", mislabeled);
         jdbc.update(
-                "UPDATE qm_ticket SET status='RESOLVED', root_cause='Rò nước', action_taken='Thay đường ống', resolved_at=CURRENT_TIMESTAMP WHERE id=?",
+                "UPDATE qm_ticket SET status='RESOLVED', action_taken='Thay đường ống', resolved_at=CURRENT_TIMESTAMP WHERE id=?",
                 ticket);
         jdbc.update(
                 "INSERT INTO qm_ticket_event(ticket_id, type, payload) VALUES (?, 'COMMENT', '{\"text\":\"Đã kiểm tra\"}')",

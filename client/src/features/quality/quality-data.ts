@@ -210,7 +210,7 @@ export const qualityApi = {
     title: string;
     reviewId: string;
     aspectCode?: string;
-    departmentId: string;
+    departmentId?: string;
     severity: Severity;
   }) => (await apiClient.post<ApiResponse<Ticket>>('/quality/tickets', values)).data.data,
   saveReplyDraft: async (id: string, text: string, version: number) =>
@@ -251,6 +251,7 @@ export function useRefreshQuality() {
       queryClient.invalidateQueries({ queryKey: ['quality', 'tickets'] }),
       queryClient.invalidateQueries({ queryKey: ['quality', 'aspect'] }),
       queryClient.invalidateQueries({ queryKey: ['quality', 'rooms'] }),
+      queryClient.invalidateQueries({ queryKey: ['quality', 'room-categories'] }),
       queryClient.invalidateQueries({ queryKey: ['quality', 'report'] }),
     ]);
   };
@@ -258,8 +259,10 @@ export function useRefreshQuality() {
 
 export interface TicketRecord extends Ticket {
   assigneeId: string | null;
+  aspectCode: string | null;
   rootCause: string | null;
   actionTaken: string | null;
+  dismissalReason: string | null;
   guestReply: string | null;
   resolvedAt: string | null;
   version: number;
@@ -276,6 +279,11 @@ export type TicketEvent = {
     rule?: string;
     previousAssignee?: string | null;
     assignee?: string | null;
+    department?: string;
+    previousDepartment?: string;
+    dismissalReason?: string;
+    correctedAspect?: string;
+    correctedSentiment?: Sentiment;
   };
   createdAt: string;
 };
@@ -286,6 +294,15 @@ export type TicketDetail = {
   events: TicketEvent[];
   allowedStatuses: TicketStatus[];
   staffNames: Record<string, string>;
+  departmentName: string;
+  suggestedDepartment: { id: string; name: string } | null;
+  reviewAspect: Aspect | null;
+};
+
+export type TicketDismissal = {
+  version: number;
+  reason: string;
+  correction?: { aspectId: string; sentiment: Exclude<Sentiment, 'NEGATIVE'> };
 };
 
 export type TicketPatch = {
@@ -293,6 +310,7 @@ export type TicketPatch = {
   status?: TicketStatus;
   assigneeId?: string;
   clearAssignee?: boolean;
+  routeDepartmentId?: string;
   rootCause?: string;
   actionTaken?: string;
 };
@@ -364,6 +382,9 @@ export const qualityOperations = {
     ),
   patchTicket: async (id: string, patch: TicketPatch) =>
     (await apiClient.patch<ApiResponse<TicketRecord>>(`/quality/tickets/${id}`, patch)).data.data,
+  dismissTicket: async (id: string, dismissal: TicketDismissal) =>
+    (await apiClient.post<ApiResponse<TicketRecord>>(`/quality/tickets/${id}/dismiss`, dismissal))
+      .data.data,
   comment: async (id: string, text: string) =>
     (await apiClient.post<ApiResponse<TicketEvent[]>>(`/quality/tickets/${id}/comments`, { text }))
       .data.data,

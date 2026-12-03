@@ -128,6 +128,7 @@ public final class QualityModels {
             Instant slaDueAt,
             String rootCause,
             String actionTaken,
+            String dismissalReason,
             String guestReply,
             Instant createdAt,
             Instant resolvedAt,
@@ -153,12 +154,17 @@ public final class QualityModels {
 
     public record StaffMember(UUID id, String name) {}
 
+    public record DepartmentAssignment(UUID id, String name) {}
+
     public record TicketDetail(
             Ticket ticket,
             Review review,
             List<TicketEvent> events,
             List<Status> allowedStatuses,
-            Map<UUID, String> staffNames) {}
+            Map<UUID, String> staffNames,
+            String departmentName,
+            DepartmentAssignment suggestedDepartment,
+            Aspect reviewAspect) {}
 
     public record RoomScore(
             UUID roomId,

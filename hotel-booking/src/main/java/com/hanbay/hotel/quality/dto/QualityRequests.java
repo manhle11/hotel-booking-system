@@ -2,6 +2,7 @@ package com.hanbay.hotel.quality.dto;
 
 import static com.hanbay.hotel.quality.domain.QualityModels.*;
 
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import java.time.LocalDate;
 import java.util.List;
@@ -44,7 +45,7 @@ public final class QualityRequests {
             @NotBlank @Size(max = 200) String title,
             UUID reviewId,
             String aspectCode,
-            @NotNull UUID departmentId,
+            UUID departmentId,
             UUID assigneeId,
             @NotNull Severity severity,
             @Min(1) @Max(720) Integer slaHours) {
@@ -59,6 +60,7 @@ public final class QualityRequests {
             Status status,
             UUID assigneeId,
             Boolean clearAssignee,
+            UUID routeDepartmentId,
             @Size(max = 4000) String rootCause,
             @Size(max = 4000) String actionTaken,
             @Size(max = 4000) String guestReply) {
@@ -74,6 +76,18 @@ public final class QualityRequests {
             return "Comment";
         }
     }
+
+    public record DismissTicket(
+            @NotNull @Min(0) Long version,
+            @NotBlank @Size(max = 1000) String reason,
+            @Valid LabelCorrection correction) {
+        @Override
+        public String toString() {
+            return "DismissTicket[version=" + version + "]";
+        }
+    }
+
+    public record LabelCorrection(@NotNull UUID aspectId, @NotNull Sentiment sentiment) {}
 
     public record AspectSetting(
             @NotBlank String code,

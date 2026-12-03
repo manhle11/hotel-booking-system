@@ -344,6 +344,8 @@ function CorrectionDialog({
   );
 }
 
+const automaticDepartment = 'auto';
+
 type TicketValues = {
   title: string;
   departmentId: string;
@@ -364,14 +366,20 @@ function TicketDialog({
   close: () => void;
   created: () => void;
 }) {
+  const activeDepartments = departments.filter((item) => item.active);
+  const initialDepartment =
+    activeDepartments.length === 1 ? activeDepartments[0].id : automaticDepartment;
   const [form] = Form.useForm<TicketValues>();
-  const department = Form.useWatch('departmentId', form);
+  const department = Form.useWatch('departmentId', form) ?? initialDepartment;
   const mutation = useMutation({
-    mutationFn: (value: TicketValues) => qualityApi.createTicket({ ...value, reviewId }),
+    mutationFn: (value: TicketValues) =>
+      qualityApi.createTicket({
+        ...value,
+        reviewId,
+        departmentId: value.departmentId === automaticDepartment ? undefined : value.departmentId,
+      }),
     onSuccess: created,
   });
-  const activeDepartments = departments.filter((item) => item.active);
-
   return (
     <Modal
       open
@@ -387,7 +395,7 @@ function TicketDialog({
         form={form}
         layout="vertical"
         initialValues={{
-          departmentId: activeDepartments.length === 1 ? activeDepartments[0].id : undefined,
+          departmentId: initialDepartment,
           severity: 'MEDIUM',
         }}
         onFinish={(values) => mutation.mutate(values)}
@@ -405,16 +413,27 @@ function TicketDialog({
           rules={[{ required: true, message: 'Chọn bộ phận phụ trách.' }]}
         >
           <Select
-            options={activeDepartments.map(({ id, name }) => ({ value: id, label: name }))}
+            options={[
+              { value: automaticDepartment, label: 'Tự động chọn bộ phận' },
+              ...activeDepartments.map(({ id, name }) => ({ value: id, label: name })),
+            ]}
             onChange={() => form.setFieldValue('aspectCode', undefined)}
           />
         </Form.Item>
-        <Form.Item label="Khía cạnh" name="aspectCode">
+        <Form.Item
+          label="Khía cạnh"
+          name="aspectCode"
+          extra={
+            department === automaticDepartment &&
+            'Hệ thống dựa vào khía cạnh hoặc nội dung đã phân tích để chọn bộ phận.'
+          }
+        >
           <Select
             allowClear
-            disabled={!department}
             options={aspects
-              .filter((item) => item.departmentId === department)
+              .filter(
+                (item) => department === automaticDepartment || item.departmentId === department,
+              )
               .map(({ code, label }) => ({ label, value: code }))}
           />
         </Form.Item>

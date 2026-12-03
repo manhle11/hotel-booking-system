@@ -635,7 +635,7 @@ class QualityBackendIntegrationTest {
                 .andExpect(jsonPath("$.data.review.status").value("ANALYZED"))
                 .andExpect(jsonPath("$.data.aspects.length()").value(1))
                 .andExpect(jsonPath("$.data.aspects[0].code").value(CLEAN))
-                .andExpect(jsonPath("$.data.tickets.length()").value(1));
+                .andExpect(jsonPath("$.data.tickets.length()").value(2));
         mvc.perform(get(API + "/reviews/" + id).with(user(staff.toString()).roles("HOUSEKEEPER")))
                 .andExpect(status().isForbidden());
         mvc.perform(get(API + "/reviews")
@@ -694,6 +694,60 @@ class QualityBackendIntegrationTest {
         assertThat(jdbc.queryForObject(
                         "SELECT count(*) FROM qm_notification_outbox WHERE status='PENDING'", Integer.class))
                 .isZero();
+    }
+
+    @Test
+    void routesTicketsByAspectAndOffersSafeTransfersForExistingTickets() throws Exception {
+        UUID fallback = department("MANAGEMENT");
+        UUID low = createReview(2, "Phòng còn bụi");
+        UUID review = createReview(5, "Phòng có bụi trên kệ");
+        UUID legacyReview = createReview(5, "Chưa lau sạch sàn");
+        UUID legacy = uuid(mvc.perform(json(
+                        post(API + "/tickets").with(manager()),
+                        Map.of(
+                                "title",
+                                "Kiểm tra sàn",
+                                "reviewId",
+                                legacyReview,
+                                "departmentId",
+                                frontOffice,
+                                "severity",
+                                "MEDIUM")))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsByteArray());
+        UUID summary = jdbc.queryForObject(
+                "SELECT id FROM qm_ticket WHERE review_id=? AND aspect_code IS NULL", UUID.class, low);
+        String summaryUrl = API + "/tickets/" + summary;
+        mvc.perform(get(summaryUrl).with(manager()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.ticket.departmentId").value(fallback.toString()));
+
+        stub(String.join(",", aspects(CLEAN), aspects(CLEAN), aspects(CLEAN)));
+        worker.runOnce();
+        mvc.perform(get(summaryUrl).with(user(head.toString()).roles("HOUSEKEEPER")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.ticket.departmentId").value(housekeeping.toString()))
+                .andExpect(jsonPath("$.data.departmentName").value("Buồng phòng"))
+                .andExpect(jsonPath("$.data.events[1].payload.department").value("Buồng phòng"));
+        mvc.perform(json(
+                        post(API + "/tickets").with(manager()),
+                        Map.of("title", "Kiểm tra kệ", "reviewId", review, "severity", "MEDIUM")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.departmentId").value(housekeeping.toString()));
+
+        String legacyUrl = API + "/tickets/" + legacy;
+        var route = Map.of("version", 0, "routeDepartmentId", housekeeping);
+        mvc.perform(get(legacyUrl).with(manager()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.suggestedDepartment.id").value(housekeeping.toString()));
+        mvc.perform(json(patch(legacyUrl).with(user(unrelated.toString()).roles("RECEPTIONIST")), route))
+                .andExpect(status().isForbidden());
+        mvc.perform(json(patch(legacyUrl).with(manager()), route))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.departmentId").value(housekeeping.toString()));
+        mvc.perform(json(patch(legacyUrl).with(manager()), route)).andExpect(status().isConflict());
     }
 
     @Test
@@ -771,17 +825,10 @@ class QualityBackendIntegrationTest {
         mvc.perform(json(
                         patch(API + "/tickets/" + id)
                                 .with(user(staff.toString()).roles("HOUSEKEEPER")),
-                        Map.of(
-                                "version",
-                                1,
-                                "status",
-                                "RESOLVED",
-                                "rootCause",
-                                "Kiểm tra thiếu",
-                                "actionTaken",
-                                "Vệ sinh lại")))
+                        Map.of("version", 1, "status", "RESOLVED", "actionTaken", "Vệ sinh lại")))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.status").value("RESOLVED"));
+                .andExpect(jsonPath("$.data.status").value("RESOLVED"))
+                .andExpect(jsonPath("$.data.rootCause").isEmpty());
         mvc.perform(json(
                         patch(API + "/tickets/" + id)
                                 .with(user(staff.toString()).roles("HOUSEKEEPER")),
@@ -802,6 +849,58 @@ class QualityBackendIntegrationTest {
                 .andExpect(jsonPath("$.data.events[5].payload.previousAssignee").value(staff.toString()))
                 .andExpect(jsonPath("$.data.staffNames." + staff).isString())
                 .andExpect(jsonPath("$.data.staffNames." + head).isString());
+    }
+
+    @Test
+    void dismissesMislabeledTicketsAndRefreshesSentimentWithoutAnInventedResolution() throws Exception {
+        UUID review = createReview(5, "Phòng tắm được lau sạch.");
+        stub(aspects(CLEAN));
+        worker.runOnce();
+        UUID ticket = jdbc.queryForObject("SELECT id FROM qm_ticket WHERE review_id=?", UUID.class, review);
+        UUID aspect = jdbc.queryForObject(
+                "SELECT id FROM qm_review_aspect WHERE review_id=? AND aspect_code=?", UUID.class, review, CLEAN);
+        String url = API + "/tickets/" + ticket;
+        String reason = "Khách khen vệ sinh phòng tắm.";
+        mvc.perform(get(url).with(manager()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.reviewAspect.id").value(aspect.toString()));
+        var request = Map.of(
+                "version", 0, "reason", reason, "correction", Map.of("aspectId", aspect, "sentiment", "POSITIVE"));
+        mvc.perform(json(post(url + "/dismiss").with(user(staff.toString()).roles("HOUSEKEEPER")), request))
+                .andExpect(status().isForbidden());
+        mvc.perform(json(post(url + "/dismiss").with(manager()), Map.of("version", 0, "reason", " ")))
+                .andExpect(status().isBadRequest());
+        mvc.perform(json(
+                        post(url + "/dismiss").with(manager()),
+                        Map.of(
+                                "version",
+                                0,
+                                "reason",
+                                reason,
+                                "correction",
+                                Map.of("aspectId", UUID.randomUUID(), "sentiment", "POSITIVE"))))
+                .andExpect(status().isConflict());
+        mvc.perform(json(post(url + "/dismiss").with(manager()), request))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("CLOSED"))
+                .andExpect(jsonPath("$.data.dismissalReason").value(reason))
+                .andExpect(jsonPath("$.data.actionTaken").isEmpty());
+        mvc.perform(json(post(url + "/dismiss").with(manager()), request)).andExpect(status().isConflict());
+        mvc.perform(get(url).with(manager()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.reviewAspect.correctedSentiment").value("POSITIVE"))
+                .andExpect(jsonPath("$.data.events[1].type").value("STATUS_CHANGED"))
+                .andExpect(jsonPath("$.data.events[1].payload.to").value("CLOSED"))
+                .andExpect(jsonPath("$.data.events[1].payload.dismissalReason").value(reason));
+        assertThat(jdbc.queryForObject(
+                        "SELECT coalesce(sum(neg),0) FROM mv_qm_aspect_daily WHERE aspect_code=?", Long.class, CLEAN))
+                .isZero();
+        mvc.perform(get(API + "/aspects/{code}", CLEAN).with(manager()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.tickets.length()").value(0));
+        mvc.perform(json(patch(url).with(manager()), Map.of("version", 1, "status", "IN_PROGRESS")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.dismissalReason").isEmpty());
     }
 
     @Test
@@ -1457,12 +1556,12 @@ class QualityBackendIntegrationTest {
                         .with(user(head.toString()).roles("HOUSEKEEPER")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.current.reviews").value(1))
-                .andExpect(jsonPath("$.data.current.openTickets").value(1))
+                .andExpect(jsonPath("$.data.current.openTickets").value(2))
                 .andExpect(jsonPath("$.data.previous.openTickets").value(1))
                 .andExpect(jsonPath("$.data.previous.overdueTickets").value(1))
                 .andExpect(jsonPath("$.data.complaints.length()").value(1))
                 .andExpect(jsonPath("$.data.complaints[0].excerpt").value("Phòng có bụi. [EMAIL]"))
-                .andExpect(jsonPath("$.data.alerts.length()").value(1));
+                .andExpect(jsonPath("$.data.alerts.length()").value(2));
         mvc.perform(get(API + "/aspects/catalog").with(user(head.toString()).roles("HOUSEKEEPER")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data[?(@.code=='SERVICE#GENERAL')]").isEmpty());

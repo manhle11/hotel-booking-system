@@ -22,6 +22,8 @@ public class QualityTicketService {
     private final QualityRepository store;
     private final QualityAccess access;
     private final QualityTextSanitizer text;
+    private final QualityTicketRouting routing;
+    private final QualityReviewService reviews;
     private final NotificationService notifications;
     private final Clock clock;
 
@@ -104,7 +106,23 @@ public class QualityTicketService {
                 ticket.reviewId() == null ? null : store.review(ticket.reviewId(), scope),
                 events,
                 transitions,
-                names);
+                names,
+                store.departmentName(ticket.departmentId()),
+                suggestedDepartment(ticket, scope).orElse(null),
+                reviewAspect(ticket, scope).orElse(null));
+    }
+
+    private Optional<Aspect> reviewAspect(Ticket ticket, Scope scope) {
+        if (ticket.reviewId() == null || ticket.aspectCode() == null) return Optional.empty();
+        return store.aspects(ticket.reviewId(), scope).stream()
+                .filter(aspect -> ticket.aspectCode().equals(aspect.code()))
+                .findFirst();
+    }
+
+    private Optional<DepartmentAssignment> suggestedDepartment(Ticket ticket, Scope scope) {
+        if (!scope.global() || ticket.status() != Status.OPEN || ticket.assigneeId() != null) return Optional.empty();
+        return routing.suggest(ticket.reviewId(), ticket.aspectCode())
+                .filter(department -> !department.id().equals(ticket.departmentId()));
     }
 
     public List<StaffMember> assignees(UUID id) {
@@ -127,28 +145,38 @@ public class QualityTicketService {
     @Transactional
     public Ticket create(CreateTicket request) {
         Scope scope = access.analytics();
-        access.department(scope, request.departmentId());
-        validateDepartment(request.departmentId());
         var names = request.reviewId() == null
                 ? List.<String>of()
                 : store.guestNames(store.review(request.reviewId(), scope).bookingId());
         String title = text.clean(request.title(), names);
         if (title.isBlank() || title.length() > 200) throw QualityException.invalid("Tiêu đề ticket không hợp lệ");
-        if (request.aspectCode() != null) {
-            var catalog = store.catalog().stream()
-                    .filter(a -> a.code().equals(request.aspectCode()) && a.active())
-                    .findFirst()
-                    .orElseThrow(QualityException::missing);
-            if (!catalog.departmentId().equals(request.departmentId()))
-                throw QualityException.invalid("Bộ phận không khớp khía cạnh");
+        var aspect = request.aspectCode() == null
+                ? null
+                : store.catalog().stream()
+                        .filter(a -> a.code().equals(request.aspectCode()) && a.active())
+                        .findFirst()
+                        .orElseThrow(QualityException::missing);
+        UUID department = request.departmentId();
+        if (department == null) {
+            department = aspect != null
+                    ? aspect.departmentId()
+                    : scope.global()
+                            ? routing.suggest(request.reviewId(), null)
+                                    .map(DepartmentAssignment::id)
+                                    .orElseGet(store::managementDepartment)
+                            : scope.departmentId();
         }
-        validateAssignee(request.assigneeId(), request.departmentId());
+        access.department(scope, department);
+        validateDepartment(department);
+        if (aspect != null && !aspect.departmentId().equals(department))
+            throw QualityException.invalid("Bộ phận không khớp khía cạnh");
+        validateAssignee(request.assigneeId(), department);
         var now = clock.instant();
         var p = new MapSqlParameterSource()
                 .addValue("title", title)
                 .addValue("review", request.reviewId())
                 .addValue("aspect", request.aspectCode())
-                .addValue("dept", request.departmentId())
+                .addValue("dept", department)
                 .addValue("assignee", request.assigneeId())
                 .addValue("severity", request.severity().name())
                 .addValue(
@@ -177,12 +205,20 @@ public class QualityTicketService {
         Scope scope = access.require();
         Ticket old = store.ticket(id, scope, true);
         if (old.version() != request.version()) throw QualityException.conflict();
+        UUID department = old.departmentId();
+        if (request.routeDepartmentId() != null) {
+            if (!scope.global()) throw QualityException.forbidden();
+            department = suggestedDepartment(old, scope)
+                    .filter(target -> target.id().equals(request.routeDepartmentId()))
+                    .orElseThrow(QualityException::conflict)
+                    .id();
+        }
         if (scope.staff() && (request.assigneeId() != null || Boolean.TRUE.equals(request.clearAssignee())))
             throw QualityException.forbidden();
         UUID assignee = Boolean.TRUE.equals(request.clearAssignee())
                 ? null
                 : request.assigneeId() == null ? old.assigneeId() : request.assigneeId();
-        if (!Objects.equals(assignee, old.assigneeId())) validateAssignee(assignee, old.departmentId());
+        if (!Objects.equals(assignee, old.assigneeId())) validateAssignee(assignee, department);
         Status status = request.status() == null ? old.status() : request.status();
         if (!allowed(old.status(), status, scope.staff()))
             throw QualityException.invalid("Chuyển trạng thái ticket không hợp lệ");
@@ -197,21 +233,25 @@ public class QualityTicketService {
                 .anyMatch(value -> value.length() > 4000))
             throw QualityException.invalid("Nội dung xử lý vượt 4.000 ký tự sau khi che thông tin");
         boolean resolved = status == Status.RESOLVED || status == Status.CLOSED;
-        if (resolved && (cause == null || cause.isBlank() || action == null || action.isBlank()))
-            throw QualityException.invalid("Cần nguyên nhân gốc và biện pháp khắc phục trước khi giải quyết ticket");
+        String dismissal = status == Status.CLOSED ? old.dismissalReason() : null;
+        if (resolved && dismissal == null && (action == null || action.isBlank()))
+            throw QualityException.invalid("Nhập kết quả xử lý trước khi hoàn tất ticket");
         var now = clock.instant();
         store.jdbc()
                 .update(
                         """
-                UPDATE qm_ticket SET status=:status,assignee_id=:assignee,root_cause=:cause,action_taken=:action,
-                    guest_reply=:reply,resolved_at=:resolved,version=version+1,updated_at=:now WHERE id=:id
+                UPDATE qm_ticket SET status=:status,department_id=:department,assignee_id=:assignee,root_cause=:cause,action_taken=:action,
+                    guest_reply=:reply,dismissal_reason=:dismissal,resolved_at=:resolved,version=version+1,updated_at=:now
+                WHERE id=:id
                 """,
                         new MapSqlParameterSource()
                                 .addValue("status", status.name())
+                                .addValue("department", department)
                                 .addValue("assignee", assignee)
                                 .addValue("cause", cause)
                                 .addValue("action", action)
                                 .addValue("reply", reply)
+                                .addValue("dismissal", dismissal)
                                 .addValue(
                                         "resolved",
                                         resolved
@@ -226,6 +266,11 @@ public class QualityTicketService {
             event.put("previousAssignee", old.assigneeId());
             event.put("assignee", assignee);
         }
+        boolean routed = !department.equals(old.departmentId());
+        if (routed) {
+            event.put("previousDepartment", store.departmentName(old.departmentId()));
+            event.put("department", store.departmentName(department));
+        }
         store.event(
                 id,
                 scope.userId(),
@@ -234,6 +279,51 @@ public class QualityTicketService {
                         : !Objects.equals(assignee, old.assigneeId()) ? "ASSIGNED" : "UPDATED",
                 event,
                 now);
+        if (routed) notifications.enqueue(id);
+        return store.ticket(id, scope, false);
+    }
+
+    @Transactional
+    public Ticket dismiss(UUID id, DismissTicket request) {
+        Scope scope = access.analytics();
+        Ticket current = store.ticket(id, scope, false);
+        if (current.reviewId() == null)
+            throw QualityException.invalid("Ticket này không có review để xác nhận nhãn sai");
+        // Review analysis and label correction also lock the review before touching its tickets.
+        store.lockReview(current.reviewId());
+        Ticket ticket = store.ticket(id, scope, true);
+        if (ticket.version() != request.version()) throw QualityException.conflict();
+        if (ticket.status() != Status.OPEN && ticket.status() != Status.IN_PROGRESS)
+            throw QualityException.invalid("Chỉ có thể đóng do nhãn sai khi ticket đang mở hoặc đang xử lý");
+        var review = store.review(ticket.reviewId(), scope);
+        String reason = text.clean(request.reason(), store.guestNames(review.bookingId()));
+        if (reason.isBlank() || reason.length() > 1000)
+            throw QualityException.invalid("Nhập lý do đóng ticket từ 1 đến 1.000 ký tự");
+        var correction = request.correction();
+        var event = new HashMap<String, Object>();
+        event.put("from", ticket.status().name());
+        event.put("to", Status.CLOSED.name());
+        event.put("dismissalReason", reason);
+        if (correction != null) {
+            if (correction.sentiment() == Sentiment.NEGATIVE)
+                throw QualityException.invalid("Chọn nhãn phù hợp với nội dung review");
+            var aspect = reviewAspect(ticket, scope)
+                    .filter(value ->
+                            value.id().equals(correction.aspectId()) && value.effective() == Sentiment.NEGATIVE)
+                    .orElseThrow(QualityException::conflict);
+            event.put("correctedAspect", aspect.label());
+            event.put("correctedSentiment", correction.sentiment().name());
+        }
+        var now = clock.instant();
+        store.jdbc()
+                .update(
+                        """
+                UPDATE qm_ticket SET status='CLOSED',dismissal_reason=:reason,resolved_at=:now,
+                    version=version+1,updated_at=:now WHERE id=:id
+                """,
+                        Map.of("id", id, "reason", reason, "now", Timestamp.from(now)));
+        store.event(id, scope.userId(), "STATUS_CHANGED", event, now);
+        if (correction != null) reviews.correct(correction.aspectId(), correction.sentiment());
         return store.ticket(id, scope, false);
     }
 

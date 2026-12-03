@@ -4,6 +4,7 @@ import static com.hanbay.hotel.quality.domain.QualityModels.*;
 
 import com.hanbay.hotel.quality.notify.NotificationService;
 import com.hanbay.hotel.quality.repository.QualityRepository;
+import com.hanbay.hotel.quality.service.QualityTicketRouting;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.LocalDate;
@@ -27,12 +28,13 @@ public class RuleEngine {
         var negatives = aspects.stream()
                 .filter(a -> a.effective() == Sentiment.NEGATIVE)
                 .toList();
+        UUID primary = QualityTicketRouting.primaryDepartment(negatives).orElse(fallback);
         for (var rule : rules) {
             if (!rule.enabled() && !rule.code().equals("LOW_RATING")) continue;
             switch (rule.type()) {
                 case LOW_RATING -> {
                     if (rating != null && rating <= 3)
-                        decisions.add(new Decision(rule.code(), null, fallback, rule.severity(), 24));
+                        decisions.add(new Decision(rule.code(), null, primary, rule.severity(), 24));
                 }
                 case CRITICAL_NEGATIVE -> negatives.stream()
                         .filter(Aspect::critical)
@@ -40,8 +42,7 @@ public class RuleEngine {
                                 new Decision(rule.code(), a.code(), a.departmentId(), Severity.HIGH, 24)));
                 case MULTI_NEGATIVE -> {
                     if (negatives.size() >= number(rule, "min_count", 2))
-                        decisions.add(
-                                new Decision(rule.code(), null, negatives.get(0).departmentId(), rule.severity(), 24));
+                        decisions.add(new Decision(rule.code(), null, primary, rule.severity(), 24));
                 }
                 default -> {}
             }
@@ -55,15 +56,42 @@ public class RuleEngine {
                 .queryForList(
                         "SELECT rating FROM qm_review WHERE id=:id FOR UPDATE", Map.of("id", review), Integer.class);
         if (ratings.isEmpty()) return;
-        UUID fallback = store.jdbc()
-                .queryForObject("SELECT id FROM qm_department WHERE code='MANAGEMENT'", Map.of(), UUID.class);
+        UUID fallback = store.managementDepartment();
         var rules = store.rules();
-        for (var decision : evaluate(ratings.get(0), store.allAspects(review), rules, fallback)) {
+        for (var decision : evaluate(ratings.get(0), store.routingAspects(review), rules, fallback)) {
             var rule = rules.stream()
                     .filter(r -> r.code().equals(decision.ruleCode()))
                     .findFirst()
                     .orElseThrow();
-            create(decision, rule, review, null, null);
+            UUID ticket = create(decision, rule, review, null, null);
+            if (ticket != null && rule.type() == RuleType.LOW_RATING && !fallback.equals(decision.department())) {
+                routeProvisionalTicket(ticket, fallback, decision.department());
+            }
+        }
+    }
+
+    private void routeProvisionalTicket(UUID ticket, UUID fallback, UUID target) {
+        var now = clock.instant();
+        int changed = store.jdbc()
+                .update(
+                        """
+                UPDATE qm_ticket SET department_id=:target,version=version+1,updated_at=:now
+                WHERE id=:ticket AND department_id=:fallback AND version=0
+                    AND created_by IS NULL AND assignee_id IS NULL AND status='OPEN'
+                """,
+                        Map.of("ticket", ticket, "fallback", fallback, "target", target, "now", Timestamp.from(now)));
+        if (changed == 1) {
+            store.event(
+                    ticket,
+                    null,
+                    "UPDATED",
+                    Map.of(
+                            "previousDepartment",
+                            store.departmentName(fallback),
+                            "department",
+                            store.departmentName(target)),
+                    now);
+            notifications.enqueue(ticket);
         }
     }
 

@@ -79,6 +79,7 @@ public class PeriodicQualityRules {
                             """
                     SELECT a.aspect_code,c.department_id FROM qm_review_aspect a JOIN qm_review r ON r.id=a.review_id
                     JOIN qm_aspect_catalog c ON c.code=a.aspect_code
+                    JOIN qm_department d ON d.id=c.department_id AND d.active
                     WHERE r.status='ANALYZED' AND r.created_at>=:start AND r.created_at<:end
                         AND COALESCE(a.corrected_sentiment,a.sentiment)='NEGATIVE' AND c.active
                     GROUP BY a.aspect_code,c.department_id HAVING count(*)>=:count
@@ -100,6 +101,7 @@ public class PeriodicQualityRules {
                     SUM(pos+neg+neu) FILTER(WHERE day<:startDay) AS pt
                   FROM mv_qm_aspect_daily WHERE day>=:beforeDay AND day<:endDay GROUP BY aspect_code)
                 SELECT x.aspect_code,c.department_id FROM counts x JOIN qm_aspect_catalog c ON c.code=x.aspect_code
+                JOIN qm_department d ON d.id=c.department_id AND d.active
                 WHERE c.active AND (pp-pn)::numeric/NULLIF(pt,0)-(cp-cn)::numeric/NULLIF(ct,0)>:drop
                 """,
                         p,

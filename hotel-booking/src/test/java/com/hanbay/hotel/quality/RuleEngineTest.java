@@ -40,7 +40,7 @@ class RuleEngineTest {
                 .containsExactly(
                         new Decision("CRITICAL_NEGATIVE", cleanliness.code(), housekeeping, Severity.HIGH, 24),
                         new Decision("CRITICAL_NEGATIVE", service.code(), frontDesk, Severity.HIGH, 24),
-                        new Decision("MULTI_NEGATIVE", null, housekeeping, Severity.MEDIUM, 24));
+                        new Decision("MULTI_NEGATIVE", null, frontDesk, Severity.MEDIUM, 24));
     }
 
     @Test

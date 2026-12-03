@@ -266,9 +266,8 @@ try {
   await page.getByText('Đang mở → Đang xử lý', { exact: true }).waitFor();
   await selectStatus('Đã xử lý');
   await save.click();
-  await page.getByText('Nhập nguyên nhân gốc để xử lý ticket.').waitFor();
-  await page.getByLabel('Nguyên nhân gốc').fill('Sàn chưa được kiểm tra');
-  await page.getByLabel('Biện pháp khắc phục').fill('Đã vệ sinh lại');
+  await page.getByText('Nhập kết quả xử lý trước khi hoàn tất ticket.').waitFor();
+  await page.getByLabel('Kết quả xử lý').fill('Đã vệ sinh lại');
   await save.press('Enter');
   await page.getByText('Đang xử lý → Đã xử lý', { exact: true }).waitFor();
   await page.getByLabel('Bình luận').fill('Đã kiểm tra lại phòng.');

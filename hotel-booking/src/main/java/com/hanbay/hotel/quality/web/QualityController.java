@@ -174,6 +174,11 @@ public class QualityController {
         return ApiResponse.success(tickets.patch(id, request));
     }
 
+    @PostMapping("/tickets/{id}/dismiss")
+    public ApiResponse<Ticket> dismissTicket(@PathVariable UUID id, @Valid @RequestBody DismissTicket request) {
+        return ApiResponse.success(tickets.dismiss(id, request));
+    }
+
     @PostMapping("/tickets/{id}/comments")
     public ApiResponse<List<TicketEvent>> comment(@PathVariable UUID id, @Valid @RequestBody Comment request) {
         return ApiResponse.success(tickets.comment(id, request.text()));

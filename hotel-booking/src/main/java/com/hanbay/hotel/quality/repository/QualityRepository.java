@@ -66,6 +66,10 @@ public class QualityRepository {
                 reviewMapper()));
     }
 
+    public void lockReview(UUID id) {
+        jdbc.queryForObject("SELECT id FROM qm_review WHERE id=:id FOR UPDATE", Map.of("id", id), UUID.class);
+    }
+
     public List<Review> reviews(MapSqlParameterSource filter, String where, int offset, int size) {
         filter.addValue("limit", size).addValue("offset", offset);
         return jdbc.query(
@@ -117,11 +121,24 @@ public class QualityRepository {
                         rs.getLong("guest_reply_version")));
     }
 
-    public List<Aspect> allAspects(UUID reviewId) {
+    public List<Aspect> routingAspects(UUID reviewId) {
         return jdbc.query(
-                "SELECT a.*,c.label_vi,c.department_id,c.is_critical FROM qm_review_aspect a JOIN qm_aspect_catalog c ON c.code=a.aspect_code WHERE a.review_id=:id AND c.active ORDER BY c.model_index",
+                """
+                SELECT a.*,c.label_vi,c.department_id,c.is_critical
+                FROM qm_review_aspect a JOIN qm_aspect_catalog c ON c.code=a.aspect_code
+                JOIN qm_department d ON d.id=c.department_id
+                WHERE a.review_id=:id AND c.active AND d.active ORDER BY c.model_index
+                """,
                 Map.of("id", reviewId),
                 aspectMapper());
+    }
+
+    public String departmentName(UUID id) {
+        return jdbc.queryForObject("SELECT name_vi FROM qm_department WHERE id=:id", Map.of("id", id), String.class);
+    }
+
+    public UUID managementDepartment() {
+        return jdbc.queryForObject("SELECT id FROM qm_department WHERE code='MANAGEMENT'", Map.of(), UUID.class);
     }
 
     public List<Catalog> catalog() {
@@ -268,6 +285,7 @@ public class QualityRepository {
                 instant(rs, "sla_due_at"),
                 text.clean(rs.getString("root_cause")),
                 text.clean(rs.getString("action_taken")),
+                text.clean(rs.getString("dismissal_reason")),
                 text.clean(rs.getString("guest_reply")),
                 instant(rs, "created_at"),
                 instant(rs, "resolved_at"),

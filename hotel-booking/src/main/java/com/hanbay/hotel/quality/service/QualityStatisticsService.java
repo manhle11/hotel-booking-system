@@ -344,7 +344,7 @@ public class QualityStatisticsService {
         var p = range(scope, from, to).addValue("code", code);
         var tickets = store.jdbc()
                 .query(
-                        "SELECT t.* FROM qm_ticket t WHERE t.aspect_code=:code AND t.resolved_at>=:from"
+                        "SELECT t.* FROM qm_ticket t WHERE t.aspect_code=:code AND t.dismissal_reason IS NULL AND t.resolved_at>=:from"
                                 + " AND t.resolved_at<:to AND " + QualityRepository.ticketScope()
                                 + " ORDER BY t.resolved_at DESC,t.id LIMIT 50",
                         p,
