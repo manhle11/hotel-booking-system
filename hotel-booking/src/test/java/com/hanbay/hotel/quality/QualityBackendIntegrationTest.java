@@ -84,6 +84,8 @@ import tools.jackson.databind.ObjectMapper;
             "quality.rules.score-drop-cron=-",
             "quality.metrics.cron=-",
             "management.endpoints.web.exposure.include=health,info,metrics",
+            // The JavaMailSender mock replaces the concrete sender required by this contributor.
+            "management.health.mail.enabled=false",
             "quality.notifications.enabled=true",
             "quality.notifications.cron=-",
             "quality.webhook.secret=test-webhook-secret",
