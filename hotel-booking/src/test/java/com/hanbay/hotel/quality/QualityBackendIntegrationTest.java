@@ -66,6 +66,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -275,20 +276,21 @@ class QualityBackendIntegrationTest {
     }
 
     @Test
+    @Transactional
     void roomCategoryScoresGroupRoomTypesAndRespectReviewDateAndDepartment() throws Exception {
-        var rooms = jdbc.queryForList(
-                """
-                SELECT DISTINCT ON (rt.id) rm.room_number
-                FROM rooms rm JOIN room_types rt ON rt.id=rm.room_type_id
-                JOIN room_categories c ON c.id=rt.category_id
-                WHERE c.code='SUPERIOR' ORDER BY rt.id,rm.room_number
-                """,
-                String.class);
-        UUID first = createRoomReview(rooms.get(0), "Phòng còn bụi nhưng nhân viên hỗ trợ tốt");
-        UUID second = createRoomReview(rooms.get(1), "Phòng bẩn và nhân viên cần hỗ trợ nhanh hơn");
-        createRoomReview(rooms.get(0), "Đánh giá ngoài kỳ");
+        String firstRoom = "QM-CATEGORY-101";
+        String secondRoom = "QM-CATEGORY-102";
+        createCategoryRoom("SUPERIOR", firstRoom);
+        createCategoryRoom("SUPERIOR", secondRoom);
+        UUID standardRoom = createCategoryRoom("STANDARD", "QM-CATEGORY-103");
+        UUID first = createRoomReview(firstRoom, "Phòng còn bụi nhưng nhân viên hỗ trợ tốt");
+        UUID second = createRoomReview(secondRoom, "Phòng bẩn và nhân viên cần hỗ trợ nhanh hơn");
+        createRoomReview(firstRoom, "Đánh giá ngoài kỳ");
         UUID bookingOnly = createReview(5, "Đánh giá có thông tin đặt phòng");
-        jdbc.update("UPDATE qm_review SET booking_id=? WHERE id=?", pmsStay().booking(), bookingOnly);
+        jdbc.update(
+                "UPDATE qm_review SET booking_id=? WHERE id=?",
+                pmsStay(standardRoom).booking(),
+                bookingOnly);
         jdbc.update(
                 "UPDATE qm_review SET created_at=TIMESTAMPTZ '2026-01-01 17:00:00+00' WHERE id IN (?,?,?)",
                 first,
@@ -1968,11 +1970,14 @@ class QualityBackendIntegrationTest {
     private record PmsStay(UUID guest, UUID booking, UUID room) {}
 
     private PmsStay pmsStay() {
+        return pmsStay(jdbc.queryForObject("SELECT id FROM rooms ORDER BY room_number LIMIT 1", UUID.class));
+    }
+
+    private PmsStay pmsStay(UUID room) {
         UUID guest = jdbc.queryForObject(
                 "INSERT INTO users(full_name,email) VALUES ('Mary Anne',?) RETURNING id",
                 UUID.class,
                 UUID.randomUUID() + "@example.test");
-        UUID room = jdbc.queryForObject("SELECT id FROM rooms ORDER BY room_number LIMIT 1", UUID.class);
         UUID booking = jdbc.queryForObject(
                 """
                 INSERT INTO bookings(booking_code,booked_by,room_type_id,assigned_room_id,check_in_date,check_out_date,
@@ -2001,6 +2006,23 @@ class QualityBackendIntegrationTest {
     private UUID importedReview(UUID source) {
         return jdbc.queryForObject(
                 "SELECT id FROM qm_review WHERE source='PMS_REVIEW' AND external_id=?", UUID.class, source.toString());
+    }
+
+    private UUID createCategoryRoom(String category, String roomNo) {
+        return jdbc.queryForObject(
+                """
+                WITH room_type AS (
+                    INSERT INTO room_types(code,name,category_id,base_price,max_guests,capacity_adults,created_at)
+                    SELECT ?,?,id,1000000,2,2,now() FROM room_categories WHERE code=? RETURNING id
+                )
+                INSERT INTO rooms(room_type_id,room_number,floor,created_at)
+                SELECT id,?,1,now() FROM room_type RETURNING id
+                """,
+                UUID.class,
+                roomNo,
+                roomNo,
+                category,
+                roomNo);
     }
 
     private UUID createRoomReview(String roomNo, String text) throws Exception {
