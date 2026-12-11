@@ -31,6 +31,8 @@ import io.micrometer.core.instrument.MeterRegistry;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.sql.Timestamp;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.HexFormat;
@@ -730,7 +732,10 @@ class QualityBackendIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.ticket.departmentId").value(housekeeping.toString()))
                 .andExpect(jsonPath("$.data.departmentName").value("Buồng phòng"))
-                .andExpect(jsonPath("$.data.events[1].payload.department").value("Buồng phòng"));
+                .andExpect(jsonPath("$.data.events[1].payload.department").value("Buồng phòng"))
+                .andExpect(jsonPath("$.data.events[1].payload.previousDepartmentId")
+                        .value(fallback.toString()))
+                .andExpect(jsonPath("$.data.events[1].payload.departmentId").value(housekeeping.toString()));
         mvc.perform(json(
                         post(API + "/tickets").with(manager()),
                         Map.of("title", "Kiểm tra kệ", "reviewId", review, "severity", "MEDIUM")))
@@ -747,6 +752,10 @@ class QualityBackendIntegrationTest {
         mvc.perform(json(patch(legacyUrl).with(manager()), route))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.departmentId").value(housekeeping.toString()));
+        mvc.perform(get(legacyUrl).with(manager()))
+                .andExpect(jsonPath("$.data.events[1].payload.previousDepartmentId")
+                        .value(frontOffice.toString()))
+                .andExpect(jsonPath("$.data.events[1].payload.departmentId").value(housekeeping.toString()));
         mvc.perform(json(patch(legacyUrl).with(manager()), route)).andExpect(status().isConflict());
     }
 
@@ -863,6 +872,7 @@ class QualityBackendIntegrationTest {
         String reason = "Khách khen vệ sinh phòng tắm.";
         mvc.perform(get(url).with(manager()))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.canDismiss").value(true))
                 .andExpect(jsonPath("$.data.reviewAspect.id").value(aspect.toString()));
         var request = Map.of(
                 "version", 0, "reason", reason, "correction", Map.of("aspectId", aspect, "sentiment", "POSITIVE"));
@@ -901,6 +911,95 @@ class QualityBackendIntegrationTest {
         mvc.perform(json(patch(url).with(manager()), Map.of("version", 1, "status", "IN_PROGRESS")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.dismissalReason").isEmpty());
+    }
+
+    @Test
+    void canDismissAiTicketsAfterReanalysisRemovesTheOriginalLabels() throws Exception {
+        UUID review = createReview(5, "Phòng sạch và nhân viên nhiệt tình.");
+        stub(aspects(CLEAN, SERVICE));
+        worker.runOnce();
+        UUID oldLabel = jdbc.queryForObject(
+                "SELECT id FROM qm_review_aspect WHERE review_id=? AND aspect_code=?", UUID.class, review, CLEAN);
+        UUID aspectTicket = jdbc.queryForObject(
+                "SELECT id FROM qm_ticket WHERE review_id=? AND aspect_code=?", UUID.class, review, CLEAN);
+        UUID summaryTicket = jdbc.queryForObject(
+                "SELECT id FROM qm_ticket WHERE review_id=? AND aspect_code IS NULL", UUID.class, review);
+
+        ABSA.resetAll();
+        stub(aspects());
+        mvc.perform(post(API + "/reviews/" + review + "/reanalyze").with(manager()))
+                .andExpect(status().isOk());
+        worker.runOnce();
+        assertThat(jdbc.queryForObject(
+                        "SELECT count(*) FROM qm_review_aspect WHERE review_id=?", Integer.class, review))
+                .isZero();
+
+        String reason = "Lần phân tích lại đã bỏ nhãn tiêu cực.";
+        mvc.perform(json(
+                        post(API + "/tickets/" + aspectTicket + "/dismiss").with(manager()),
+                        Map.of(
+                                "version",
+                                0,
+                                "reason",
+                                reason,
+                                "correction",
+                                Map.of("aspectId", oldLabel, "sentiment", "POSITIVE"))))
+                .andExpect(status().isConflict());
+        for (UUID ticket : List.of(aspectTicket, summaryTicket)) {
+            String url = API + "/tickets/" + ticket;
+            mvc.perform(get(url).with(manager()))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.ticket.status").value("OPEN"))
+                    .andExpect(jsonPath("$.data.reviewAspect").doesNotExist())
+                    .andExpect(jsonPath("$.data.canDismiss").value(true));
+            mvc.perform(json(post(url + "/dismiss").with(manager()), Map.of("version", 0, "reason", reason)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.status").value("CLOSED"))
+                    .andExpect(jsonPath("$.data.dismissalReason").value(reason));
+        }
+    }
+
+    @Test
+    void keepsLowRatingSummaryOpenEvenWhenTheReviewHasNegativeLabels() throws Exception {
+        UUID starsOnly = createReview(2, "");
+        UUID withText = createReview(2, "Phòng còn bụi và nhân viên chậm phản hồi.");
+        stub(aspects(CLEAN, SERVICE));
+        worker.runOnce();
+
+        for (UUID review : List.of(starsOnly, withText)) {
+            UUID summary = jdbc.queryForObject(
+                    "SELECT id FROM qm_ticket WHERE review_id=? AND aspect_code IS NULL", UUID.class, review);
+            long version = jdbc.queryForObject("SELECT version FROM qm_ticket WHERE id=?", Long.class, summary);
+            String url = API + "/tickets/" + summary;
+            mvc.perform(json(post(url + "/dismiss").with(manager()), Map.of("version", version, "reason", "Nhãn sai")))
+                    .andExpect(status().isBadRequest());
+            mvc.perform(get(url).with(manager()))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.canDismiss").value(false))
+                    .andExpect(jsonPath("$.data.ticket.status").value("OPEN"))
+                    .andExpect(jsonPath("$.data.ticket.version").value(version));
+        }
+        UUID aspectTicket = jdbc.queryForObject(
+                "SELECT id FROM qm_ticket WHERE review_id=? AND aspect_code=?", UUID.class, withText, CLEAN);
+        mvc.perform(get(API + "/tickets/" + aspectTicket).with(manager()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.canDismiss").value(true));
+    }
+
+    @Test
+    void canStillDismissASummaryTriggeredOnlyByNegativeLabels() throws Exception {
+        UUID review = createReview(5, "Bình luận được phân tích nhầm.");
+        stub(aspects(CLEAN, SERVICE));
+        worker.runOnce();
+        UUID summary = jdbc.queryForObject(
+                "SELECT id FROM qm_ticket WHERE review_id=? AND aspect_code IS NULL", UUID.class, review);
+        String url = API + "/tickets/" + summary;
+        mvc.perform(get(url).with(manager()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.canDismiss").value(true));
+        mvc.perform(json(post(url + "/dismiss").with(manager()), Map.of("version", 0, "reason", "Nhãn sai")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("CLOSED"));
     }
 
     @Test
@@ -1526,6 +1625,142 @@ class QualityBackendIntegrationTest {
             assertThat(workbook.getSheet("Tổng quan").getRow(0).getCell(0).getStringCellValue())
                     .contains("Báo cáo chất lượng");
         }
+    }
+
+    @Test
+    void historicalReportsAndExportsUseTicketCountsAtThePeriodEnd() throws Exception {
+        var zone = ZoneId.of("Asia/Ho_Chi_Minh");
+        LocalDate today = LocalDate.now(zone);
+        String yesterday = today.minusDays(1).toString();
+        Instant cutoff = today.atStartOfDay(zone).toInstant();
+        UUID closedToday = jdbc.queryForObject(
+                """
+                INSERT INTO qm_ticket(title,department_id,severity,status,created_at,sla_due_at,resolved_at,action_taken)
+                VALUES ('Kiểm tra phòng',?,'MEDIUM','RESOLVED',?,?,?,'Đã kiểm tra') RETURNING id
+                """,
+                UUID.class,
+                housekeeping,
+                Timestamp.from(cutoff.minusSeconds(7200)),
+                Timestamp.from(cutoff.minusSeconds(3600)),
+                Timestamp.from(cutoff));
+        jdbc.update(
+                """
+                INSERT INTO qm_ticket_event(ticket_id,type,payload,created_at)
+                VALUES (?,'STATUS_CHANGED','{"from":"IN_PROGRESS","to":"RESOLVED"}',?)
+                """,
+                closedToday,
+                Timestamp.from(cutoff));
+        jdbc.update(
+                """
+                INSERT INTO qm_ticket(title,department_id,severity,created_at,sla_due_at)
+                VALUES ('Kiểm tra mới',?,'MEDIUM',?,?)
+                """,
+                housekeeping,
+                Timestamp.from(cutoff),
+                Timestamp.from(cutoff.plusSeconds(172800)));
+
+        mvc.perform(get(API + "/reports").param("to", yesterday).with(manager()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.overview.openTickets").value(1))
+                .andExpect(jsonPath("$.data.overview.overdueTickets").value(1));
+        mvc.perform(get(API + "/reports").param("to", today.toString()).with(manager()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.overview.openTickets").value(1))
+                .andExpect(jsonPath("$.data.overview.overdueTickets").value(0));
+
+        byte[] pdf = mvc.perform(get(API + "/reports/export")
+                        .param("type", "monthly")
+                        .param("to", yesterday)
+                        .param("format", "pdf")
+                        .with(manager()))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsByteArray();
+        try (var document = Loader.loadPDF(pdf)) {
+            assertThat(new PDFTextStripper().getText(document)).contains("Ticket đang mở: 1", "Ticket quá hạn: 1");
+        }
+        byte[] xlsx = mvc.perform(get(API + "/reports/export")
+                        .param("to", yesterday)
+                        .param("format", "xlsx")
+                        .with(manager()))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsByteArray();
+        try (var workbook = new XSSFWorkbook(new java.io.ByteArrayInputStream(xlsx))) {
+            var summary = workbook.getSheet("Tổng quan");
+            assertThat(summary.getRow(5).getCell(0).getStringCellValue()).isEqualTo("Ticket đang mở: 1");
+            assertThat(summary.getRow(6).getCell(0).getStringCellValue()).isEqualTo("Ticket quá hạn: 1");
+        }
+    }
+
+    @Test
+    void dashboardUsesDepartmentAtTheEndOfEachPeriod() throws Exception {
+        var zone = ZoneId.of("Asia/Ho_Chi_Minh");
+        LocalDate today = LocalDate.now(zone);
+        LocalDate beforeTransfer = today.minusDays(2);
+        LocalDate betweenTransfers = today.minusDays(1);
+        Instant firstTransfer = betweenTransfers.atStartOfDay(zone).toInstant();
+        Instant secondTransfer = today.atStartOfDay(zone).toInstant();
+        UUID management = department("MANAGEMENT");
+        UUID managementHead = account("MANAGER", "QM_DEPT_HEAD", management);
+        UUID ticket = jdbc.queryForObject(
+                """
+                INSERT INTO qm_ticket(title,department_id,severity,created_at,sla_due_at)
+                VALUES ('Kiểm tra phòng',?,'MEDIUM',?,?) RETURNING id
+                """,
+                UUID.class,
+                management,
+                Timestamp.from(firstTransfer.minusSeconds(7200)),
+                Timestamp.from(firstTransfer.minusSeconds(3600)));
+        jdbc.update(
+                """
+                INSERT INTO qm_ticket_event(ticket_id,type,payload,created_at)
+                SELECT ?, 'UPDATED', jsonb_build_object('previousDepartmentId', previous.id,
+                    'previousDepartment', previous.name_vi, 'departmentId', target.id, 'department', target.name_vi), occurred_at
+                FROM (VALUES (CAST(? AS uuid),CAST(? AS uuid),CAST(? AS timestamptz)),
+                             (CAST(? AS uuid),CAST(? AS uuid),CAST(? AS timestamptz))) AS transfer(source,destination,occurred_at)
+                JOIN qm_department previous ON previous.id=source JOIN qm_department target ON target.id=destination
+                """,
+                ticket,
+                frontOffice,
+                housekeeping,
+                Timestamp.from(firstTransfer),
+                housekeeping,
+                management,
+                Timestamp.from(secondTransfer));
+
+        mvc.perform(get(API + "/dashboard")
+                        .param("from", betweenTransfers.toString())
+                        .param("to", betweenTransfers.toString())
+                        .with(user(unrelated.toString()).roles("RECEPTIONIST")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.previous.openTickets").value(1))
+                .andExpect(jsonPath("$.data.previous.overdueTickets").value(1))
+                .andExpect(jsonPath("$.data.current.openTickets").value(0));
+        mvc.perform(get(API + "/dashboard")
+                        .param("from", betweenTransfers.toString())
+                        .param("to", betweenTransfers.toString())
+                        .with(user(head.toString()).roles("HOUSEKEEPER")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.previous.openTickets").value(0))
+                .andExpect(jsonPath("$.data.current.openTickets").value(1))
+                .andExpect(jsonPath("$.data.current.overdueTickets").value(1));
+        mvc.perform(get(API + "/dashboard")
+                        .param("from", today.toString())
+                        .param("to", today.toString())
+                        .with(user(managementHead.toString()).roles("MANAGER")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.previous.openTickets").value(0))
+                .andExpect(jsonPath("$.data.current.openTickets").value(1));
+        mvc.perform(get(API + "/dashboard")
+                        .param("from", beforeTransfer.toString())
+                        .param("to", beforeTransfer.toString())
+                        .with(manager()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.current.openTickets").value(1))
+                .andExpect(jsonPath("$.data.current.overdueTickets").value(1));
     }
 
     @Test

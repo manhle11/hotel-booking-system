@@ -43,7 +43,7 @@ public class QualityReportService {
                 type,
                 from,
                 to,
-                statistics.overview(from, to),
+                statistics.periodOverview(from, to),
                 statistics.scores(from, to, type.equals("weekly") ? "week" : "month", null, null));
     }
 

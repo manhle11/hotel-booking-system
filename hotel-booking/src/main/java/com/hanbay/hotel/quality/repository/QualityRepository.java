@@ -137,6 +137,18 @@ public class QualityRepository {
         return jdbc.queryForObject("SELECT name_vi FROM qm_department WHERE id=:id", Map.of("id", id), String.class);
     }
 
+    public Map<String, Object> departmentChange(UUID previous, UUID department) {
+        return Map.of(
+                "previousDepartmentId",
+                previous,
+                "previousDepartment",
+                departmentName(previous),
+                "departmentId",
+                department,
+                "department",
+                departmentName(department));
+    }
+
     public UUID managementDepartment() {
         return jdbc.queryForObject("SELECT id FROM qm_department WHERE code='MANAGEMENT'", Map.of(), UUID.class);
     }

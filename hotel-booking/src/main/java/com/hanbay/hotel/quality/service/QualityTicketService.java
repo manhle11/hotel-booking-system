@@ -7,6 +7,7 @@ import com.hanbay.hotel.common.response.PageResponse;
 import com.hanbay.hotel.quality.exception.QualityException;
 import com.hanbay.hotel.quality.notify.NotificationService;
 import com.hanbay.hotel.quality.repository.QualityRepository;
+import com.hanbay.hotel.quality.rules.RuleEngine;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.LocalDate;
@@ -101,22 +102,45 @@ public class QualityTicketService {
         var transitions = Arrays.stream(Status.values())
                 .filter(next -> next != ticket.status() && allowed(ticket.status(), next, scope.staff()))
                 .toList();
+        var review = ticket.reviewId() == null ? null : store.review(ticket.reviewId(), scope);
+        var aspects = ticketAspects(ticket, review, scope);
         return new TicketDetail(
                 ticket,
-                ticket.reviewId() == null ? null : store.review(ticket.reviewId(), scope),
+                review,
                 events,
                 transitions,
                 names,
                 store.departmentName(ticket.departmentId()),
                 suggestedDepartment(ticket, scope).orElse(null),
-                reviewAspect(ticket, scope).orElse(null));
+                ticket.aspectCode() == null || aspects.isEmpty() ? null : aspects.get(0),
+                !scope.staff() && awaitingResolution(ticket) && canDismissLabel(ticket, review, aspects, events));
     }
 
-    private Optional<Aspect> reviewAspect(Ticket ticket, Scope scope) {
-        if (ticket.reviewId() == null || ticket.aspectCode() == null) return Optional.empty();
-        return store.aspects(ticket.reviewId(), scope).stream()
+    private List<Aspect> ticketAspects(Ticket ticket, Review review, Scope scope) {
+        if (review == null || lowRatingSummary(ticket, review)) return List.of();
+        var aspects = store.aspects(review.id(), scope);
+        if (ticket.aspectCode() == null) return aspects;
+        return aspects.stream()
                 .filter(aspect -> ticket.aspectCode().equals(aspect.code()))
-                .findFirst();
+                .toList();
+    }
+
+    private static boolean lowRatingSummary(Ticket ticket, Review review) {
+        return ticket.aspectCode() == null && RuleEngine.isLowRating(review.rating());
+    }
+
+    private static boolean canDismissLabel(
+            Ticket ticket, Review review, List<Aspect> aspects, List<TicketEvent> events) {
+        if (review == null || lowRatingSummary(ticket, review)) return false;
+        // Reanalysis can remove labels. Rule events still identify the origin of review tickets.
+        return !aspects.isEmpty()
+                || events.stream()
+                        .anyMatch(event -> ("CREATED".equals(event.type()) || "RULE_TRIGGERED".equals(event.type()))
+                                && event.payload().get("rule") instanceof String);
+    }
+
+    private static boolean awaitingResolution(Ticket ticket) {
+        return ticket.status() == Status.OPEN || ticket.status() == Status.IN_PROGRESS;
     }
 
     private Optional<DepartmentAssignment> suggestedDepartment(Ticket ticket, Scope scope) {
@@ -267,10 +291,7 @@ public class QualityTicketService {
             event.put("assignee", assignee);
         }
         boolean routed = !department.equals(old.departmentId());
-        if (routed) {
-            event.put("previousDepartment", store.departmentName(old.departmentId()));
-            event.put("department", store.departmentName(department));
-        }
+        if (routed) event.putAll(store.departmentChange(old.departmentId(), department));
         store.event(
                 id,
                 scope.userId(),
@@ -293,9 +314,13 @@ public class QualityTicketService {
         store.lockReview(current.reviewId());
         Ticket ticket = store.ticket(id, scope, true);
         if (ticket.version() != request.version()) throw QualityException.conflict();
-        if (ticket.status() != Status.OPEN && ticket.status() != Status.IN_PROGRESS)
+        if (!awaitingResolution(ticket))
             throw QualityException.invalid("Chỉ có thể đóng do nhãn sai khi ticket đang mở hoặc đang xử lý");
         var review = store.review(ticket.reviewId(), scope);
+        var aspects = ticketAspects(ticket, review, scope);
+        var ruleHistory = aspects.isEmpty() ? store.events(id) : List.<TicketEvent>of();
+        if (!canDismissLabel(ticket, review, aspects, ruleHistory))
+            throw QualityException.invalid("Ticket này không đủ điều kiện đóng do nhãn sai");
         String reason = text.clean(request.reason(), store.guestNames(review.bookingId()));
         if (reason.isBlank() || reason.length() > 1000)
             throw QualityException.invalid("Nhập lý do đóng ticket từ 1 đến 1.000 ký tự");
@@ -307,9 +332,11 @@ public class QualityTicketService {
         if (correction != null) {
             if (correction.sentiment() == Sentiment.NEGATIVE)
                 throw QualityException.invalid("Chọn nhãn phù hợp với nội dung review");
-            var aspect = reviewAspect(ticket, scope)
+            if (ticket.aspectCode() == null) throw QualityException.conflict();
+            var aspect = aspects.stream()
                     .filter(value ->
                             value.id().equals(correction.aspectId()) && value.effective() == Sentiment.NEGATIVE)
+                    .findFirst()
                     .orElseThrow(QualityException::conflict);
             event.put("correctedAspect", aspect.label());
             event.put("correctedSentiment", correction.sentiment().name());

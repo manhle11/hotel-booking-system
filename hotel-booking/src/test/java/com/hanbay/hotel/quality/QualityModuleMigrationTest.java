@@ -142,7 +142,7 @@ class QualityModuleMigrationTest {
         var before = snapshots(old, tables);
         var checksums = old.queryForList("SELECT version, checksum FROM flyway_schema_history ORDER BY installed_rank");
         var migration = flyway(url, null);
-        assertThat(migration.migrate().migrationsExecuted).isEqualTo(8);
+        assertThat(migration.migrate().migrationsExecuted).isEqualTo(9);
         assertThat(snapshots(old, tables)).isEqualTo(before);
         assertThat(old.queryForList(
                         "SELECT version, checksum FROM flyway_schema_history WHERE version <= ? ORDER BY installed_rank",
@@ -152,6 +152,40 @@ class QualityModuleMigrationTest {
                 .isZero();
         assertThat(migration.migrate().migrationsExecuted).isZero();
         migration.validate();
+    }
+
+    @Test
+    void backfillsDepartmentIdsOnExistingTransferEvents() {
+        jdbc.execute("CREATE DATABASE quality_transfer_upgrade");
+        String url = POSTGRES.getJdbcUrl().replace("/quality_test", "/quality_transfer_upgrade");
+        flyway(url, "202612021400").migrate();
+        var old = template(url);
+        UUID event = old.queryForObject(
+                """
+                WITH ticket AS (
+                    INSERT INTO qm_ticket(title,department_id,severity,sla_due_at)
+                    SELECT 'Kiểm tra phòng',id,'MEDIUM',now()+interval '1 day'
+                    FROM qm_department WHERE code='HOUSEKEEPING' RETURNING id
+                )
+                INSERT INTO qm_ticket_event(ticket_id,type,payload)
+                SELECT id,'UPDATED','{"previousDepartment":"Lễ tân / Dịch vụ","department":"Buồng phòng"}' FROM ticket
+                RETURNING id
+                """,
+                UUID.class);
+
+        assertThat(flyway(url, null).migrate().migrationsExecuted).isOne();
+        assertThat(old.queryForMap(
+                        """
+                        SELECT previous.code AS source,target.code AS destination,e.payload->>'previousDepartment' AS name
+                        FROM qm_ticket_event e
+                        JOIN qm_department previous ON previous.id=(e.payload->>'previousDepartmentId')::uuid
+                        JOIN qm_department target ON target.id=(e.payload->>'departmentId')::uuid
+                        WHERE e.id=?
+                        """,
+                        event))
+                .containsEntry("source", "FRONT_DESK")
+                .containsEntry("destination", "HOUSEKEEPING")
+                .containsEntry("name", "Lễ tân / Dịch vụ");
     }
 
     @Test

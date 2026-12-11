@@ -164,7 +164,8 @@ public final class QualityModels {
             Map<UUID, String> staffNames,
             String departmentName,
             DepartmentAssignment suggestedDepartment,
-            Aspect reviewAspect) {}
+            Aspect reviewAspect,
+            boolean canDismiss) {}
 
     public record RoomScore(
             UUID roomId,

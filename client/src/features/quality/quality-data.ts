@@ -297,6 +297,7 @@ export type TicketDetail = {
   departmentName: string;
   suggestedDepartment: { id: string; name: string } | null;
   reviewAspect: Aspect | null;
+  canDismiss: boolean;
 };
 
 export type TicketDismissal = {

@@ -33,7 +33,7 @@ public class RuleEngine {
             if (!rule.enabled() && !rule.code().equals("LOW_RATING")) continue;
             switch (rule.type()) {
                 case LOW_RATING -> {
-                    if (rating != null && rating <= 3)
+                    if (isLowRating(rating))
                         decisions.add(new Decision(rule.code(), null, primary, rule.severity(), 24));
                 }
                 case CRITICAL_NEGATIVE -> negatives.stream()
@@ -81,16 +81,7 @@ public class RuleEngine {
                 """,
                         Map.of("ticket", ticket, "fallback", fallback, "target", target, "now", Timestamp.from(now)));
         if (changed == 1) {
-            store.event(
-                    ticket,
-                    null,
-                    "UPDATED",
-                    Map.of(
-                            "previousDepartment",
-                            store.departmentName(fallback),
-                            "department",
-                            store.departmentName(target)),
-                    now);
+            store.event(ticket, null, "UPDATED", store.departmentChange(fallback, target), now);
             notifications.enqueue(ticket);
         }
     }
@@ -158,6 +149,10 @@ public class RuleEngine {
             store.event(id, null, "RULE_TRIGGERED", Map.of("rule", rule.code()), now);
         }
         return id;
+    }
+
+    public static boolean isLowRating(Integer rating) {
+        return rating != null && rating <= 3;
     }
 
     public static int number(Rule rule, String key, int fallback) {

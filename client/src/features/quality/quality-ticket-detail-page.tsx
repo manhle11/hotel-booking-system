@@ -93,7 +93,6 @@ function Detail({ data, scope }: { data: TicketDetail; scope: QualityScope }) {
   const [saved, setSaved] = useState(false);
   const [dismissal, setDismissal] = useState<TicketDetail>();
   const active = ticket.status === 'OPEN' || ticket.status === 'IN_PROGRESS';
-  const canDismiss = Boolean(review && active && scope && scope.role !== 'QM_STAFF');
   const refresh = async () => {
     await Promise.all([
       client.invalidateQueries({ queryKey: ['quality', 'ticket', ticket.id] }),
@@ -169,7 +168,7 @@ function Detail({ data, scope }: { data: TicketDetail; scope: QualityScope }) {
             assign={Boolean(scope && scope.role !== 'QM_STAFF')}
             onEdit={() => setSaved(false)}
             refresh={refresh}
-            onDismiss={canDismiss ? () => setDismissal(data) : undefined}
+            onDismiss={data.canDismiss ? () => setDismissal(data) : undefined}
           />
         </section>
         <div className="qm-ticket-side">

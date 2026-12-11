@@ -73,6 +73,7 @@ const ticketDetail: TicketDetail = {
   departmentName: 'Lễ tân',
   suggestedDepartment: { id: 'housekeeping', name: 'Buồng phòng' },
   reviewAspect: roomAspect,
+  canDismiss: true,
 };
 
 function CurrentLocation() {
@@ -197,7 +198,12 @@ describe('quality workspace', () => {
     const closed = { ...ticketDetail.ticket, status: 'CLOSED' as const, dismissalReason: reason };
     vi.spyOn(qualityOperations, 'ticket')
       .mockResolvedValueOnce(ticketDetail)
-      .mockResolvedValue({ ...ticketDetail, ticket: closed, allowedStatuses: ['IN_PROGRESS'] });
+      .mockResolvedValue({
+        ...ticketDetail,
+        ticket: closed,
+        allowedStatuses: ['IN_PROGRESS'],
+        canDismiss: false,
+      });
     vi.spyOn(qualityOperations, 'assignees').mockResolvedValue([]);
     const dismiss = vi.spyOn(qualityOperations, 'dismissTicket').mockResolvedValue(closed);
     show(`/quality/tickets/${id}`);
@@ -220,6 +226,20 @@ describe('quality workspace', () => {
     expect(await screen.findByText('Lý do đóng', { selector: '.ant-alert-title' })).toBeVisible();
     expect(screen.getByText(reason, { selector: '.ant-alert-description' })).toBeVisible();
     expect(dismiss).toHaveBeenCalledWith(id, { version: 2, reason, correction: undefined });
+  });
+
+  it('keeps the regular processing form for a low-rating ticket without offering label dismissal', async () => {
+    vi.spyOn(qualityOperations, 'ticket').mockResolvedValue({
+      ...ticketDetail,
+      ticket: { ...ticketDetail.ticket, aspectCode: null },
+      reviewAspect: null,
+      canDismiss: false,
+    });
+    vi.spyOn(qualityOperations, 'assignees').mockResolvedValue([]);
+    show(`/quality/tickets/${id}`);
+
+    expect(await screen.findByRole('button', { name: 'Lưu xử lý' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Đóng do nhãn sai' })).not.toBeInTheDocument();
   });
 
   it('groups physical rooms by floor and flags only rooms that need inspection', async () => {

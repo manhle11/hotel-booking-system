@@ -71,6 +71,10 @@ public class QualityStatisticsService {
         return overview(access.analytics(), from, to, false);
     }
 
+    public Overview periodOverview(LocalDate from, LocalDate to) {
+        return overview(access.analytics(), from, to, true);
+    }
+
     private Overview overview(Scope scope, LocalDate from, LocalDate to, boolean periodSnapshot) {
         var p = range(scope, from, to);
         long count = store.jdbc()
@@ -140,10 +144,20 @@ public class QualityStatisticsService {
                 ),'OPEN') IN ('OPEN','IN_PROGRESS')
                 """
                 : "t.status IN ('OPEN','IN_PROGRESS')";
+        // The first transfer after the snapshot records the department that owned the ticket at the cutoff.
+        String scope = historical
+                ? """
+                (:global OR COALESCE((
+                    SELECT CAST(e.payload->>'previousDepartmentId' AS uuid) FROM qm_ticket_event e
+                    WHERE e.ticket_id=t.id AND e.created_at>=:to AND e.payload->>'previousDepartment' IS NOT NULL
+                    ORDER BY e.created_at,e.id LIMIT 1
+                ),t.department_id)=:dept)
+                """
+                : QualityRepository.ticketScope();
         return store.jdbc()
                 .queryForObject(
                         "SELECT count(*),count(*) FILTER (WHERE t.sla_due_at<" + time + ") FROM qm_ticket t WHERE "
-                                + state + " AND " + QualityRepository.ticketScope(),
+                                + state + " AND " + scope,
                         parameters,
                         (rs, n) -> new TicketCounts(rs.getLong(1), rs.getLong(2)));
     }
