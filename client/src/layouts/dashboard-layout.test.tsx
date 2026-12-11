@@ -1,16 +1,21 @@
 // @vitest-environment jsdom
 
 import { cleanup, render, screen } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 
 import { useAuth } from '../features/authentication/providers/auth-context';
+import { queryKeys, type QualityScope } from '../features/quality/quality-data';
+import { apiClient } from '../lib/axios';
 import { USER_ROLES, type UserRole } from '../types/common';
 import { DashboardLayout } from './dashboard-layout';
 
 vi.mock('../features/authentication/providers/auth-context', () => ({ useAuth: vi.fn() }));
+vi.mock('../lib/axios', () => ({ apiClient: { get: vi.fn() } }));
 
 beforeEach(() => {
+  vi.mocked(apiClient.get).mockResolvedValue({ data: { data: null } });
   window.matchMedia = vi.fn().mockImplementation((query: string) => ({
     matches: false,
     media: query,
@@ -25,21 +30,51 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
-function renderLayout(roles: UserRole[]) {
+function renderLayout(roles: UserRole[], scope?: QualityScope | null) {
   vi.mocked(useAuth).mockReturnValue({
     logout: vi.fn(),
     roles,
     session: { user: { fullName: 'Nhân viên' } },
   } as never);
 
+  const queryClient = new QueryClient();
+  if (scope !== undefined) queryClient.setQueryData(queryKeys.me(), scope);
   return render(
-    <MemoryRouter>
-      <DashboardLayout />
-    </MemoryRouter>,
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter>
+        <DashboardLayout />
+      </MemoryRouter>
+    </QueryClientProvider>,
   );
 }
 
 describe('DashboardLayout role menu', () => {
+  it('shows quality after the backend grants the default manager scope', async () => {
+    vi.mocked(apiClient.get).mockResolvedValue({
+      data: { data: { userId: 'manager', role: 'QM_MANAGER', departmentId: null } },
+    });
+    renderLayout([USER_ROLES.manager]);
+
+    expect(await screen.findByText('Chất lượng')).not.toBeNull();
+    expect(apiClient.get).toHaveBeenCalledWith('/quality/me', expect.any(Object));
+  });
+
+  it('shows the quality menu according to the scoped role', () => {
+    const head = renderLayout([USER_ROLES.housekeeper], {
+      userId: 'head',
+      role: 'QM_DEPT_HEAD',
+      departmentId: 'housekeeping',
+    });
+    expect(screen.getByText('Chất lượng')).not.toBeNull();
+    head.unmount();
+    renderLayout([USER_ROLES.housekeeper], {
+      userId: 'staff',
+      role: 'QM_STAFF',
+      departmentId: 'housekeeping',
+    });
+    expect(screen.queryByText('Chất lượng')).toBeNull();
+    expect(screen.getByText('Ticket chất lượng')).not.toBeNull();
+  });
   it.each([
     [USER_ROLES.admin],
     [USER_ROLES.admin, USER_ROLES.manager, USER_ROLES.receptionist, USER_ROLES.housekeeper],

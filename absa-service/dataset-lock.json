@@ -1,0 +1,13 @@
+{
+  "repo_id": "visolex/VLSP2018-ABSA-Hotel",
+  "revision": "233c808b594a0577a39f7a2c81cdfaeedc8400e6",
+  "filename": "VLSP2018-ABSA-Hotel.csv",
+  "sha256": "d65c7802690b6b86073e7fd03b0ae2328762b6be1077759aec30609231388cd5",
+  "git_blob": "0a0a2a142fa01b21f7d7c7eb2206b685a3c8fbb5",
+  "encoding": {
+    "0": "NONE",
+    "1": "POSITIVE",
+    "2": "NEGATIVE",
+    "3": "NEUTRAL"
+  }
+}
