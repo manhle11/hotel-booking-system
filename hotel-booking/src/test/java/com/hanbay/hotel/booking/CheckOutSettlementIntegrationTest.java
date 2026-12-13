@@ -32,6 +32,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -57,6 +58,9 @@ class CheckOutSettlementIntegrationTest {
 
     @Autowired
     private CheckOutService service;
+
+    @Autowired
+    private JdbcTemplate jdbc;
 
     @Autowired
     private BookingRepository bookingRepository;
@@ -144,6 +148,9 @@ class CheckOutSettlementIntegrationTest {
                     });
         });
         assertThat(roomRepository.findById(roomId).orElseThrow().getStatus()).isEqualTo(RoomStatus.DIRTY);
+        assertThat(jdbc.queryForObject(
+                        "SELECT status FROM qm_survey_invitation WHERE booking_id=?", String.class, bookingId))
+                .isEqualTo("PENDING");
     }
 
     @Test
@@ -161,6 +168,9 @@ class CheckOutSettlementIntegrationTest {
         assertThat(paymentRepository.findAllByBookingIdInOrderByCreatedAtDesc(List.of(bookingId)))
                 .isEmpty();
         assertThat(roomRepository.findById(roomId).orElseThrow().getStatus()).isEqualTo(RoomStatus.OCCUPIED);
+        assertThat(jdbc.queryForObject(
+                        "SELECT count(*) FROM qm_survey_invitation WHERE booking_id=?", Integer.class, bookingId))
+                .isZero();
     }
 
     @Test

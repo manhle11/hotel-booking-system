@@ -1,0 +1,46 @@
+services:
+  backend:
+    environment:
+      QUALITY_ENABLED: ${QUALITY_ENABLED:-false}
+      QUALITY_WORKER_CRON: ${QUALITY_WORKER_CRON:-*/30 * * * * *}
+      QUALITY_WORKER_LEASE: ${QUALITY_WORKER_LEASE:-180s}
+      QUALITY_AGGREGATION_CRON: ${QUALITY_AGGREGATION_CRON:-0 0 * * * *}
+      QUALITY_RULES_FREQUENCY_CRON: ${QUALITY_RULES_FREQUENCY_CRON:-0 0 7 * * *}
+      QUALITY_RULES_SCORE_DROP_CRON: ${QUALITY_RULES_SCORE_DROP_CRON:-0 0 7 * * MON}
+      QUALITY_METRICS_CRON: ${QUALITY_METRICS_CRON:-0 * * * * *}
+      ABSA_BASE_URL: http://absa-service:8000
+      ABSA_TIMEOUT: ${ABSA_TIMEOUT:-10s}
+      ABSA_MODEL_VERSION: visobert-absa-hotel@${MODEL_REVISION:-91153b139fdd48e90a097c8b083d9e64a6a25a3d}
+      QUALITY_NOTIFICATIONS_ENABLED: ${QUALITY_NOTIFICATIONS_ENABLED:-false}
+      QUALITY_NOTIFICATIONS_FROM: ${QUALITY_NOTIFICATIONS_FROM:-${MAIL_FROM:-onboarding@resend.dev}}
+      QUALITY_NOTIFICATIONS_CRON: ${QUALITY_NOTIFICATIONS_CRON:-*/30 * * * * *}
+      QUALITY_WEBHOOK_SECRET: ${QUALITY_WEBHOOK_SECRET:-}
+      QUALITY_SURVEY_ENABLED: ${QUALITY_SURVEY_ENABLED:-false}
+      QUALITY_SURVEY_FRONTEND_URL: ${QUALITY_SURVEY_FRONTEND_URL:-http://localhost:${FRONTEND_PORT:-5173}}
+      QUALITY_SURVEY_SIGNING_KEY: ${QUALITY_SURVEY_SIGNING_KEY:-}
+      QUALITY_SURVEY_CRON: ${QUALITY_SURVEY_CRON:-*/30 * * * * *}
+      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: ${MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE:-health,info,metrics}
+      LOGGING_STRUCTURED_FORMAT_CONSOLE: ${LOGGING_STRUCTURED_FORMAT_CONSOLE:-logstash}
+
+  absa-service:
+    image: ${ABSA_IMAGE:-hanbay-absa:local}
+    build:
+      context: ./absa-service
+      args:
+        MODEL_REVISION: ${MODEL_REVISION:-91153b139fdd48e90a097c8b083d9e64a6a25a3d}
+    environment:
+      MODEL_REVISION: ${MODEL_REVISION:-91153b139fdd48e90a097c8b083d9e64a6a25a3d}
+      ABSA_LABEL_ORDER: ${ABSA_LABEL_ORDER:-}
+      ABSA_THRESHOLD: ${ABSA_THRESHOLD:-0.5}
+      ABSA_CPU_THREADS: "2"
+      ABSA_INFERENCE_BATCH_SIZE: ${ABSA_INFERENCE_BATCH_SIZE:-8}
+    cpus: 2.0
+    mem_limit: 2g
+    memswap_limit: 2g
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"]
+      interval: 15s
+      timeout: 5s
+      start_period: 90s
+      retries: 5

@@ -1,0 +1,42 @@
+{
+  "repo_id": "visolex/visobert-absa-hotel",
+  "revision": "91153b139fdd48e90a097c8b083d9e64a6a25a3d",
+  "files": {
+    "README.md": {
+      "sha256": "e611be1d7926290e1ecc3e86bcacee3dddcbb59063d2e203eb9ecc468206269a",
+      "git_blob": "ed01eeb44ca2a957ab7fe8c70185dd597ea628fc"
+    },
+    "__init__.py": {
+      "sha256": "f53bee227d371ad69552b854965c20a75f379fb18fa3efa4a91964ebc27ba3ba",
+      "git_blob": "a9fce7cd8a22ab2b994d354432acef3ccb639e9a"
+    },
+    "config.json": {
+      "sha256": "98a7c10f70abba4c379a8c3b7a085eed6292bd0d3a2b67751a94cf0bd8ac4390",
+      "git_blob": "9d9e469a06ff7e525fa3ead3fc5c5f3649b4bd6f"
+    },
+    "evaluation_metrics.json": {
+      "sha256": "b9bf5800505df1c1dbe5d37279f653529f98de7c6a409dd944d7b3c9308e38f8",
+      "git_blob": "9f6f7c0ccf34be232a7d9b7d3973010130fa387f"
+    },
+    "models.py": {
+      "sha256": "ce33a1b9ebd96bf68681f7347d7dce8357d525fca0df248833570d31e9d8bbd3",
+      "git_blob": "51fb4002315d3b24bb68b247eb615bd4edf02a72"
+    },
+    "sentencepiece.bpe.model": {
+      "sha256": "02aaf05cda4db99e86b7c76eba6258867ce4d043da0fed19c87a7d46c8b53a65",
+      "git_blob": "3dfebb2ce6a5433b734cb2bc74e1ff691de9f6f0"
+    },
+    "special_tokens_map.json": {
+      "sha256": "06e405a36dfe4b9604f484f6a1e619af1a7f7d09e34a8555eb0b77b66318067f",
+      "git_blob": "d5698132694f4f1bcff08fa7d937b1701812598e"
+    },
+    "tokenizer_config.json": {
+      "sha256": "a01b61bae21770afdb367d1987659cde76d8dd618e66e532df830b9ab84e0a64",
+      "git_blob": "53a568576747896cb9c0fc09ba3c861bcba6f3cf"
+    },
+    "pytorch_model.bin": {
+      "sha256": "197de38272046a18daa449b93cb1c3234ddc9550eeba805e79c169a30035b8b8",
+      "git_blob": "6c2a7fb873c44b54ecffbcf18e1e3526430b0d60"
+    }
+  }
+}

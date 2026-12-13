@@ -61,6 +61,7 @@ class RoomAssignmentMigrationTest {
         var migration = Flyway.configure()
                 .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
                 .locations("classpath:db/migration")
+                .target("202611241000")
                 .load();
         assertThat(migration.migrate().migrationsExecuted).isEqualTo(1);
         assertThat(jdbc.queryForObject(

@@ -12,7 +12,17 @@ import { ROUTE_PATHS } from '../routes/routePaths';
 
 const routeHydrationFallback = <LoadingPage />;
 
+const surveyRoute = {
+  hydrateFallbackElement: routeHydrationFallback,
+  lazy: async () => {
+    const { PublicSurveyPage } = await import('@features/quality/public-survey-page');
+    return { Component: PublicSurveyPage };
+  },
+};
+
 export const router = createBrowserRouter([
+  { path: '/s', ...surveyRoute },
+  { path: '/s/:token', ...surveyRoute },
   {
     path: '/hotel-map',
     hydrateFallbackElement: routeHydrationFallback,
@@ -138,6 +148,103 @@ export const router = createBrowserRouter([
           </RoleRoute>
         ),
         children: [
+          {
+            path: ROUTE_PATHS.quality,
+            hydrateFallbackElement: routeHydrationFallback,
+            lazy: async () => {
+              const { QualityShell } = await import('@features/quality/quality-shell');
+              return { Component: QualityShell };
+            },
+            children: [
+              {
+                index: true,
+                lazy: async () => {
+                  const { QualityOverviewPage } =
+                    await import('@features/quality/quality-overview-page');
+                  return { Component: QualityOverviewPage };
+                },
+              },
+              {
+                path: ROUTE_PATHS.qualityReviews,
+                lazy: async () => {
+                  const { QualityReviewsPage } =
+                    await import('@features/quality/quality-reviews-page');
+                  return { Component: QualityReviewsPage };
+                },
+              },
+              {
+                path: ROUTE_PATHS.qualityTickets,
+                lazy: async () => {
+                  const { QualityTicketsPage } =
+                    await import('@features/quality/quality-tickets-page');
+                  return { Component: QualityTicketsPage };
+                },
+              },
+              {
+                path: `${ROUTE_PATHS.qualityTickets}/:id`,
+                lazy: async () => {
+                  const { QualityTicketDetailPage } =
+                    await import('@features/quality/quality-ticket-detail-page');
+                  return { Component: QualityTicketDetailPage };
+                },
+              },
+              {
+                path: ROUTE_PATHS.qualityAspects,
+                lazy: async () => {
+                  const { QualityAspectPage } =
+                    await import('@features/quality/quality-aspect-page');
+                  return { Component: QualityAspectPage };
+                },
+              },
+              {
+                path: `${ROUTE_PATHS.qualityAspects}/:code`,
+                lazy: async () => {
+                  const { QualityAspectPage } =
+                    await import('@features/quality/quality-aspect-page');
+                  return { Component: QualityAspectPage };
+                },
+              },
+              {
+                path: ROUTE_PATHS.qualityRooms,
+                lazy: async () => {
+                  const { QualityRoomsPage } = await import('@features/quality/quality-rooms-page');
+                  return { Component: QualityRoomsPage };
+                },
+              },
+              {
+                path: ROUTE_PATHS.qualityRoomCategories,
+                lazy: async () => {
+                  const { QualityRoomCategoriesPage } =
+                    await import('@features/quality/quality-room-categories-page');
+                  return { Component: QualityRoomCategoriesPage };
+                },
+              },
+              {
+                path: ROUTE_PATHS.qualityReports,
+                lazy: async () => {
+                  const { QualityReportsPage } =
+                    await import('@features/quality/quality-reports-page');
+                  return { Component: QualityReportsPage };
+                },
+              },
+              {
+                path: ROUTE_PATHS.qualitySettings,
+                lazy: async () => {
+                  const { QualitySettingsPage } =
+                    await import('@features/quality/quality-settings-page');
+                  return { Component: QualitySettingsPage };
+                },
+              },
+              {
+                path: ROUTE_PATHS.qualityImport,
+                lazy: async () => {
+                  const { QualityImportPage } =
+                    await import('@features/quality/quality-import-page');
+                  return { Component: QualityImportPage };
+                },
+              },
+            ],
+          },
           {
             element: (
               <RoleRoute allowedRoles={ROUTE_ROLES.admin}>

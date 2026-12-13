@@ -1,0 +1,822 @@
+{
+  "generated_at": "2026-11-29T15:02:22.672571+00:00",
+  "model_version": "visobert-absa-hotel@91153b139fdd48e90a097c8b083d9e64a6a25a3d",
+  "threshold": 0.5,
+  "approval_status": "PENDING_HUMAN_CONFIRMATION",
+  "none_index": 3,
+  "probes": [
+    {
+      "text": "Phòng rất bẩn, sàn đầy rác.",
+      "expected_aspect": "ROOMS#CLEANLINESS",
+      "expected_sentiment": "NEGATIVE",
+      "raw_index": 1,
+      "confidence": 0.9588662981987
+    },
+    {
+      "text": "Phòng rất sạch sẽ, không có bụi.",
+      "expected_aspect": "ROOMS#CLEANLINESS",
+      "expected_sentiment": "POSITIVE",
+      "raw_index": 0,
+      "confidence": 0.9878917932510376
+    },
+    {
+      "text": "Nhân viên rất nhiệt tình và thân thiện.",
+      "expected_aspect": "SERVICE#GENERAL",
+      "expected_sentiment": "POSITIVE",
+      "raw_index": 0,
+      "confidence": 0.9994314312934875
+    },
+    {
+      "text": "Nhân viên thô lỗ, thái độ phục vụ rất tệ.",
+      "expected_aspect": "SERVICE#GENERAL",
+      "expected_sentiment": "NEGATIVE",
+      "raw_index": 1,
+      "confidence": 0.9864848852157593
+    },
+    {
+      "text": "Giá khách sạn quá đắt, không xứng đáng.",
+      "expected_aspect": "HOTEL#PRICES",
+      "expected_sentiment": "NEGATIVE",
+      "raw_index": 1,
+      "confidence": 0.8892749547958374
+    },
+    {
+      "text": "Giá khách sạn rất hợp lý, đáng tiền.",
+      "expected_aspect": "HOTEL#PRICES",
+      "expected_sentiment": "POSITIVE",
+      "raw_index": 0,
+      "confidence": 0.9996102452278137
+    },
+    {
+      "text": "Đồ ăn rất ngon và tươi.",
+      "expected_aspect": "FOOD&DRINKS#QUALITY",
+      "expected_sentiment": "POSITIVE",
+      "raw_index": 0,
+      "confidence": 0.9995321035385132
+    },
+    {
+      "text": "Đồ ăn dở và bị ôi thiu.",
+      "expected_aspect": "FOOD&DRINKS#QUALITY",
+      "expected_sentiment": "NEGATIVE",
+      "raw_index": 1,
+      "confidence": 0.9972220659255981
+    },
+    {
+      "text": "Ăn sáng rất ít món, không có lựa chọn.",
+      "expected_aspect": "FOOD&DRINKS#STYLE&OPTIONS",
+      "expected_sentiment": "NEGATIVE",
+      "raw_index": 1,
+      "confidence": 0.9991108775138855
+    },
+    {
+      "text": "Bữa sáng phong phú và đa dạng món.",
+      "expected_aspect": "FOOD&DRINKS#STYLE&OPTIONS",
+      "expected_sentiment": "POSITIVE",
+      "raw_index": 0,
+      "confidence": 0.9977422952651978
+    },
+    {
+      "text": "Vị trí thuận tiện, ngay trung tâm.",
+      "expected_aspect": "LOCATION#GENERAL",
+      "expected_sentiment": "POSITIVE",
+      "raw_index": 0,
+      "confidence": 0.9996945858001709
+    },
+    {
+      "text": "Vị trí quá xa trung tâm, đi lại bất tiện.",
+      "expected_aspect": "LOCATION#GENERAL",
+      "expected_sentiment": "NEGATIVE",
+      "raw_index": 1,
+      "confidence": 0.9785526394844055
+    },
+    {
+      "text": "Phòng rất thoải mái và yên tĩnh.",
+      "expected_aspect": "ROOMS#COMFORT",
+      "expected_sentiment": "POSITIVE",
+      "raw_index": 0,
+      "confidence": 0.999184787273407
+    },
+    {
+      "text": "Phòng ồn ào và ngột ngạt, khó ngủ.",
+      "expected_aspect": "ROOMS#COMFORT",
+      "expected_sentiment": "NEGATIVE",
+      "raw_index": 1,
+      "confidence": 0.93516606092453
+    },
+    {
+      "text": "Thiết bị trong phòng hư hỏng hết.",
+      "expected_aspect": "ROOM_AMENITIES#QUALITY",
+      "expected_sentiment": "NEGATIVE",
+      "raw_index": 1,
+      "confidence": 0.9946886301040649
+    },
+    {
+      "text": "Tiện nghi trong phòng tốt, hoạt động hoàn hảo.",
+      "expected_aspect": "ROOM_AMENITIES#QUALITY",
+      "expected_sentiment": "POSITIVE",
+      "raw_index": 0,
+      "confidence": 0.5040609836578369
+    },
+    {
+      "text": "Khách sạn đẹp, thiết kế sang trọng.",
+      "expected_aspect": "HOTEL#DESIGN&FEATURES",
+      "expected_sentiment": "POSITIVE",
+      "raw_index": 0,
+      "confidence": 0.999885082244873
+    },
+    {
+      "text": "Khách sạn rất bẩn và có mùi hôi.",
+      "expected_aspect": "HOTEL#CLEANLINESS",
+      "expected_sentiment": "NEGATIVE",
+      "raw_index": 3,
+      "confidence": null
+    },
+    {
+      "text": "Phòng có hai chiếc giường.",
+      "expected_aspect": "ROOMS#GENERAL",
+      "expected_sentiment": "NEUTRAL",
+      "raw_index": 3,
+      "confidence": null
+    },
+    {
+      "text": "Khách sạn nằm trên đường chính.",
+      "expected_aspect": "LOCATION#GENERAL",
+      "expected_sentiment": "NEUTRAL",
+      "raw_index": 0,
+      "confidence": 0.9874722361564636
+    }
+  ],
+  "probe_rankings": [
+    {
+      "index_order": [
+        "POSITIVE",
+        "NEGATIVE",
+        "NEUTRAL"
+      ],
+      "macro_f1_present": 0.5393939393939394,
+      "micro_f1_present": 0.7727272727272727,
+      "macro_f1_with_none": 0.6530256977065487,
+      "per_sentiment_f1": {
+        "NEGATIVE": 0.8,
+        "NEUTRAL": 0.0,
+        "POSITIVE": 0.8181818181818182,
+        "NONE": 0.993920972644377
+      },
+      "support": {
+        "NEGATIVE": 9,
+        "NEUTRAL": 2,
+        "POSITIVE": 9,
+        "NONE": 660
+      },
+      "confusion_matrix": [
+        [
+          8,
+          0,
+          0,
+          1
+        ],
+        [
+          0,
+          0,
+          1,
+          1
+        ],
+        [
+          0,
+          0,
+          9,
+          0
+        ],
+        [
+          3,
+          0,
+          3,
+          654
+        ]
+      ],
+      "confusion_axis": [
+        "NEGATIVE",
+        "NEUTRAL",
+        "POSITIVE",
+        "NONE"
+      ]
+    },
+    {
+      "index_order": [
+        "NEUTRAL",
+        "NEGATIVE",
+        "POSITIVE"
+      ],
+      "macro_f1_present": 0.3111111111111111,
+      "micro_f1_present": 0.4090909090909091,
+      "macro_f1_with_none": 0.4818135764944276,
+      "per_sentiment_f1": {
+        "NEGATIVE": 0.8,
+        "NEUTRAL": 0.13333333333333333,
+        "POSITIVE": 0.0,
+        "NONE": 0.993920972644377
+      },
+      "support": {
+        "NEGATIVE": 9,
+        "NEUTRAL": 2,
+        "POSITIVE": 9,
+        "NONE": 660
+      },
+      "confusion_matrix": [
+        [
+          8,
+          0,
+          0,
+          1
+        ],
+        [
+          0,
+          1,
+          0,
+          1
+        ],
+        [
+          0,
+          9,
+          0,
+          0
+        ],
+        [
+          3,
+          3,
+          0,
+          654
+        ]
+      ],
+      "confusion_axis": [
+        "NEGATIVE",
+        "NEUTRAL",
+        "POSITIVE",
+        "NONE"
+      ]
+    },
+    {
+      "index_order": [
+        "POSITIVE",
+        "NEUTRAL",
+        "NEGATIVE"
+      ],
+      "macro_f1_present": 0.27272727272727276,
+      "micro_f1_present": 0.4090909090909091,
+      "macro_f1_with_none": 0.45302569770654877,
+      "per_sentiment_f1": {
+        "NEGATIVE": 0.0,
+        "NEUTRAL": 0.0,
+        "POSITIVE": 0.8181818181818182,
+        "NONE": 0.993920972644377
+      },
+      "support": {
+        "NEGATIVE": 9,
+        "NEUTRAL": 2,
+        "POSITIVE": 9,
+        "NONE": 660
+      },
+      "confusion_matrix": [
+        [
+          0,
+          8,
+          0,
+          1
+        ],
+        [
+          0,
+          0,
+          1,
+          1
+        ],
+        [
+          0,
+          0,
+          9,
+          0
+        ],
+        [
+          0,
+          3,
+          3,
+          654
+        ]
+      ],
+      "confusion_axis": [
+        "NEGATIVE",
+        "NEUTRAL",
+        "POSITIVE",
+        "NONE"
+      ]
+    },
+    {
+      "index_order": [
+        "NEUTRAL",
+        "POSITIVE",
+        "NEGATIVE"
+      ],
+      "macro_f1_present": 0.044444444444444446,
+      "micro_f1_present": 0.045454545454545456,
+      "macro_f1_with_none": 0.28181357649442756,
+      "per_sentiment_f1": {
+        "NEGATIVE": 0.0,
+        "NEUTRAL": 0.13333333333333333,
+        "POSITIVE": 0.0,
+        "NONE": 0.993920972644377
+      },
+      "support": {
+        "NEGATIVE": 9,
+        "NEUTRAL": 2,
+        "POSITIVE": 9,
+        "NONE": 660
+      },
+      "confusion_matrix": [
+        [
+          0,
+          0,
+          8,
+          1
+        ],
+        [
+          0,
+          1,
+          0,
+          1
+        ],
+        [
+          0,
+          9,
+          0,
+          0
+        ],
+        [
+          0,
+          3,
+          3,
+          654
+        ]
+      ],
+      "confusion_axis": [
+        "NEGATIVE",
+        "NEUTRAL",
+        "POSITIVE",
+        "NONE"
+      ]
+    },
+    {
+      "index_order": [
+        "NEGATIVE",
+        "NEUTRAL",
+        "POSITIVE"
+      ],
+      "macro_f1_present": 0.0,
+      "micro_f1_present": 0.0,
+      "macro_f1_with_none": 0.24848024316109424,
+      "per_sentiment_f1": {
+        "NEGATIVE": 0.0,
+        "NEUTRAL": 0.0,
+        "POSITIVE": 0.0,
+        "NONE": 0.993920972644377
+      },
+      "support": {
+        "NEGATIVE": 9,
+        "NEUTRAL": 2,
+        "POSITIVE": 9,
+        "NONE": 660
+      },
+      "confusion_matrix": [
+        [
+          0,
+          8,
+          0,
+          1
+        ],
+        [
+          1,
+          0,
+          0,
+          1
+        ],
+        [
+          9,
+          0,
+          0,
+          0
+        ],
+        [
+          3,
+          3,
+          0,
+          654
+        ]
+      ],
+      "confusion_axis": [
+        "NEGATIVE",
+        "NEUTRAL",
+        "POSITIVE",
+        "NONE"
+      ]
+    },
+    {
+      "index_order": [
+        "NEGATIVE",
+        "POSITIVE",
+        "NEUTRAL"
+      ],
+      "macro_f1_present": 0.0,
+      "micro_f1_present": 0.0,
+      "macro_f1_with_none": 0.24848024316109424,
+      "per_sentiment_f1": {
+        "NEGATIVE": 0.0,
+        "NEUTRAL": 0.0,
+        "POSITIVE": 0.0,
+        "NONE": 0.993920972644377
+      },
+      "support": {
+        "NEGATIVE": 9,
+        "NEUTRAL": 2,
+        "POSITIVE": 9,
+        "NONE": 660
+      },
+      "confusion_matrix": [
+        [
+          0,
+          0,
+          8,
+          1
+        ],
+        [
+          1,
+          0,
+          0,
+          1
+        ],
+        [
+          9,
+          0,
+          0,
+          0
+        ],
+        [
+          3,
+          0,
+          3,
+          654
+        ]
+      ],
+      "confusion_axis": [
+        "NEGATIVE",
+        "NEUTRAL",
+        "POSITIVE",
+        "NONE"
+      ]
+    }
+  ],
+  "dataset": {
+    "sha256": "d65c7802690b6b86073e7fd03b0ae2328762b6be1077759aec30609231388cd5",
+    "split": "test",
+    "rows": 600,
+    "all_split_counts": {
+      "train": 3000,
+      "dev": 2000,
+      "test": 600
+    },
+    "label_encoding": {
+      "0": "NONE",
+      "1": "POSITIVE",
+      "2": "NEGATIVE",
+      "3": "NEUTRAL"
+    }
+  },
+  "test_rankings": [
+    {
+      "index_order": [
+        "POSITIVE",
+        "NEGATIVE",
+        "NEUTRAL"
+      ],
+      "macro_f1_present": 0.4954654530175611,
+      "micro_f1_present": 0.7235524597300828,
+      "macro_f1_with_none": 0.6143765299664521,
+      "per_sentiment_f1": {
+        "NEGATIVE": 0.549172346640701,
+        "NEUTRAL": 0.1360544217687075,
+        "POSITIVE": 0.8011695906432749,
+        "NONE": 0.971109760813125
+      },
+      "support": {
+        "NEGATIVE": 645,
+        "NEUTRAL": 133,
+        "POSITIVE": 1806,
+        "NONE": 17816
+      },
+      "confusion_matrix": [
+        [
+          282,
+          1,
+          27,
+          335
+        ],
+        [
+          13,
+          10,
+          56,
+          54
+        ],
+        [
+          13,
+          2,
+          1370,
+          421
+        ],
+        [
+          74,
+          1,
+          161,
+          17580
+        ]
+      ],
+      "confusion_axis": [
+        "NEGATIVE",
+        "NEUTRAL",
+        "POSITIVE",
+        "NONE"
+      ]
+    },
+    {
+      "index_order": [
+        "POSITIVE",
+        "NEUTRAL",
+        "NEGATIVE"
+      ],
+      "macro_f1_present": 0.28489664296739475,
+      "micro_f1_present": 0.6025250326512843,
+      "macro_f1_with_none": 0.4564499224288273,
+      "per_sentiment_f1": {
+        "NEGATIVE": 0.0030349013657056147,
+        "NEUTRAL": 0.05048543689320388,
+        "POSITIVE": 0.8011695906432749,
+        "NONE": 0.971109760813125
+      },
+      "support": {
+        "NEGATIVE": 645,
+        "NEUTRAL": 133,
+        "POSITIVE": 1806,
+        "NONE": 17816
+      },
+      "confusion_matrix": [
+        [
+          1,
+          282,
+          27,
+          335
+        ],
+        [
+          10,
+          13,
+          56,
+          54
+        ],
+        [
+          2,
+          13,
+          1370,
+          421
+        ],
+        [
+          1,
+          74,
+          161,
+          17580
+        ]
+      ],
+      "confusion_axis": [
+        "NEGATIVE",
+        "NEUTRAL",
+        "POSITIVE",
+        "NONE"
+      ]
+    },
+    {
+      "index_order": [
+        "NEUTRAL",
+        "NEGATIVE",
+        "POSITIVE"
+      ],
+      "macro_f1_present": 0.2051600171762765,
+      "micro_f1_present": 0.14801915542011318,
+      "macro_f1_with_none": 0.3966474530854886,
+      "per_sentiment_f1": {
+        "NEGATIVE": 0.549172346640701,
+        "NEUTRAL": 0.06410990269032628,
+        "POSITIVE": 0.002197802197802198,
+        "NONE": 0.971109760813125
+      },
+      "support": {
+        "NEGATIVE": 645,
+        "NEUTRAL": 133,
+        "POSITIVE": 1806,
+        "NONE": 17816
+      },
+      "confusion_matrix": [
+        [
+          282,
+          27,
+          1,
+          335
+        ],
+        [
+          13,
+          56,
+          10,
+          54
+        ],
+        [
+          13,
+          1370,
+          2,
+          421
+        ],
+        [
+          74,
+          161,
+          1,
+          17580
+        ]
+      ],
+      "confusion_axis": [
+        "NEGATIVE",
+        "NEUTRAL",
+        "POSITIVE",
+        "NONE"
+      ]
+    },
+    {
+      "index_order": [
+        "NEGATIVE",
+        "POSITIVE",
+        "NEUTRAL"
+      ],
+      "macro_f1_present": 0.05728060080355782,
+      "micro_f1_present": 0.021767522855899,
+      "macro_f1_with_none": 0.2857378908059496,
+      "per_sentiment_f1": {
+        "NEGATIVE": 0.02390438247011952,
+        "NEUTRAL": 0.1360544217687075,
+        "POSITIVE": 0.011882998171846435,
+        "NONE": 0.971109760813125
+      },
+      "support": {
+        "NEGATIVE": 645,
+        "NEUTRAL": 133,
+        "POSITIVE": 1806,
+        "NONE": 17816
+      },
+      "confusion_matrix": [
+        [
+          27,
+          1,
+          282,
+          335
+        ],
+        [
+          56,
+          10,
+          13,
+          54
+        ],
+        [
+          1370,
+          2,
+          13,
+          421
+        ],
+        [
+          161,
+          1,
+          74,
+          17580
+        ]
+      ],
+      "confusion_axis": [
+        "NEGATIVE",
+        "NEUTRAL",
+        "POSITIVE",
+        "NONE"
+      ]
+    },
+    {
+      "index_order": [
+        "NEUTRAL",
+        "POSITIVE",
+        "NEGATIVE"
+      ],
+      "macro_f1_present": 0.026342600742626107,
+      "micro_f1_present": 0.030474531998258596,
+      "macro_f1_with_none": 0.2625343907602508,
+      "per_sentiment_f1": {
+        "NEGATIVE": 0.0030349013657056147,
+        "NEUTRAL": 0.06410990269032628,
+        "POSITIVE": 0.011882998171846435,
+        "NONE": 0.971109760813125
+      },
+      "support": {
+        "NEGATIVE": 645,
+        "NEUTRAL": 133,
+        "POSITIVE": 1806,
+        "NONE": 17816
+      },
+      "confusion_matrix": [
+        [
+          1,
+          27,
+          282,
+          335
+        ],
+        [
+          10,
+          56,
+          13,
+          54
+        ],
+        [
+          2,
+          1370,
+          13,
+          421
+        ],
+        [
+          1,
+          161,
+          74,
+          17580
+        ]
+      ],
+      "confusion_axis": [
+        "NEGATIVE",
+        "NEUTRAL",
+        "POSITIVE",
+        "NONE"
+      ]
+    },
+    {
+      "index_order": [
+        "NEGATIVE",
+        "NEUTRAL",
+        "POSITIVE"
+      ],
+      "macro_f1_present": 0.025529207187041866,
+      "micro_f1_present": 0.01828471919895516,
+      "macro_f1_with_none": 0.26192434559356265,
+      "per_sentiment_f1": {
+        "NEGATIVE": 0.02390438247011952,
+        "NEUTRAL": 0.05048543689320388,
+        "POSITIVE": 0.002197802197802198,
+        "NONE": 0.971109760813125
+      },
+      "support": {
+        "NEGATIVE": 645,
+        "NEUTRAL": 133,
+        "POSITIVE": 1806,
+        "NONE": 17816
+      },
+      "confusion_matrix": [
+        [
+          27,
+          282,
+          1,
+          335
+        ],
+        [
+          56,
+          13,
+          10,
+          54
+        ],
+        [
+          1370,
+          13,
+          2,
+          421
+        ],
+        [
+          161,
+          74,
+          1,
+          17580
+        ]
+      ],
+      "confusion_axis": [
+        "NEGATIVE",
+        "NEUTRAL",
+        "POSITIVE",
+        "NONE"
+      ]
+    }
+  ],
+  "suggested_order": [
+    "POSITIVE",
+    "NEGATIVE",
+    "NEUTRAL"
+  ]
+}
