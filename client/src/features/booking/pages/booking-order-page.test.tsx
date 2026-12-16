@@ -15,6 +15,7 @@ import {
 import { BookingOrderHistorySection } from '../components/booking-order-history';
 import type { BookingOrder } from '../types/booking-order';
 import { BookingOrderPage } from './booking-order-page';
+import { getReviewEligibility } from '../../review/api';
 import { BookingPaymentPage } from './booking-payment-page';
 import { createPaymentRequest, getPaymentStatus } from '../api/booking-api';
 import { getPaymentResultToken } from '../utils/payment-result-storage';
@@ -25,6 +26,11 @@ vi.mock('../../authentication/providers/auth-context', () => ({
     session: accountId ? { user: { id: accountId } } : null,
     isAuthenticated: accountId !== null,
   }),
+}));
+
+vi.mock('../../review/api', () => ({
+  getReviewEligibility: vi.fn(),
+  createReview: vi.fn(),
 }));
 
 vi.mock('@components/layout/MainHeader', () => ({ MainHeader: () => null }));
@@ -297,6 +303,55 @@ describe('BookingOrderPage regression flows', () => {
     expect(createOrderPayment).not.toHaveBeenCalled();
     expect(getPaymentResultToken('balance-payment')).toBe('group-access-token');
     client.clear();
+  });
+
+  it('offers a separate review for each checked-out room of the same type', async () => {
+    accountId = 'owner-account';
+    vi.mocked(getBookingOrder).mockResolvedValue({
+      ...order,
+      status: 'CONFIRMED',
+      payment: null,
+      reviewOwner: true,
+      rooms: order.rooms.map((room, index) => ({
+        ...room,
+        status: 'CHECKED_OUT',
+        roomNumber: `${201 + index}`,
+      })),
+    });
+    vi.mocked(getReviewEligibility).mockResolvedValue({
+      canReview: true,
+      reasonCode: null,
+      message: 'Có thể đánh giá',
+      deadline: '2040-12-12T12:00:00Z',
+      review: null,
+    });
+    mount();
+    const actions = await screen.findAllByRole('button', { name: /Đánh giá phòng đã ở/ });
+    expect(actions).toHaveLength(2);
+    expect(screen.getByText('Phòng 201 · Deluxe')).toBeInTheDocument();
+    expect(screen.getByText('Phòng 202 · Deluxe')).toBeInTheDocument();
+    fireEvent.click(actions[1]);
+    expect(await screen.findByText('Đánh giá phòng 202 · Deluxe · BOOK-2')).toBeInTheDocument();
+    await waitFor(() => expect(getReviewEligibility).toHaveBeenCalledExactlyOnceWith('booking-2'));
+  });
+
+  it('only offers a review for the returned room while another is still occupied', async () => {
+    accountId = 'owner-account';
+    vi.mocked(getBookingOrder).mockResolvedValue({
+      ...order,
+      status: 'CONFIRMED',
+      payment: null,
+      reviewOwner: true,
+      rooms: order.rooms.map((room, index) => ({
+        ...room,
+        status: index === 0 ? 'CHECKED_OUT' : 'CHECKED_IN',
+        roomNumber: `${201 + index}`,
+      })),
+    });
+    mount();
+    expect(await screen.findAllByRole('button', { name: /Đánh giá phòng đã ở/ })).toHaveLength(1);
+    expect(screen.getByText('Phòng 201 · Deluxe')).toBeInTheDocument();
+    expect(screen.queryByText('Phòng 202 · Deluxe')).not.toBeInTheDocument();
   });
 
   it('never reuses another account or guest review ownership from a fresh order cache', async () => {

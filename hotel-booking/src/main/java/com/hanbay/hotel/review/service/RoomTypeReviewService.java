@@ -5,7 +5,6 @@ import com.hanbay.hotel.booking.domain.Booking;
 import com.hanbay.hotel.booking.domain.BookingOrder;
 import com.hanbay.hotel.booking.domain.BookingStatus;
 import com.hanbay.hotel.booking.exception.BookingNotFoundException;
-import com.hanbay.hotel.booking.repository.BookingOrderRepository;
 import com.hanbay.hotel.booking.repository.BookingRepository;
 import com.hanbay.hotel.common.response.PageResponse;
 import com.hanbay.hotel.common.security.CurrentUserProvider;
@@ -42,7 +41,6 @@ import org.springframework.transaction.annotation.Transactional;
 public class RoomTypeReviewService {
     private final RoomTypeReviewRepository reviews;
     private final BookingRepository bookings;
-    private final BookingOrderRepository orders;
     private final RoomTypeRepository roomTypes;
     private final UserRepository users;
     private final CurrentUserProvider currentUser;
@@ -114,10 +112,6 @@ public class RoomTypeReviewService {
     public ReviewResponse create(UUID bookingId, CreateReviewRequest request) {
         Booking candidate = bookings.findById(bookingId).orElseThrow(RoomTypeReviewService::bookingNotFound);
         ensureOwner(candidate);
-        // Serialize reviews of different bookings in the same order before checking per-type uniqueness.
-        if (candidate.getOrder() != null) {
-            orders.findByIdForUpdate(candidate.getOrder().getId()).orElseThrow(RoomTypeReviewService::bookingNotFound);
-        }
         Booking booking = bookings.findByIdForUpdate(bookingId).orElseThrow(RoomTypeReviewService::bookingNotFound);
         ensureOwner(booking);
         ReviewEligibilityResponse eligibility = eligibility(booking);
@@ -187,22 +181,16 @@ public class RoomTypeReviewService {
     }
 
     private ReviewEligibilityResponse eligibility(Booking booking) {
-        Instant checkedOutAt = booking.getOrder() == null
-                ? booking.getCheckedOutAt()
-                : bookings.findLatestCheckOutForReview(
-                        booking.getOrder().getId(), booking.getRoomType().getId());
+        Instant checkedOutAt = booking.getCheckedOutAt();
         Instant deadline = checkedOutAt == null ? null : checkedOutAt.plus(Duration.ofDays(30));
-        Optional<RoomTypeReview> existing = booking.getOrder() == null
-                ? reviews.findByBookingId(booking.getId())
-                : reviews.findByOrderIdAndRoomTypeId(
-                        booking.getOrder().getId(), booking.getRoomType().getId());
+        Optional<RoomTypeReview> existing = reviews.findByBookingId(booking.getId());
         if (existing.isPresent()) {
             RoomTypeReview review = existing.get();
             return review.getDeletedAt() == null
                     ? new ReviewEligibilityResponse(
                             false,
                             "REVIEW_ALREADY_EXISTS",
-                            "Bạn đã đánh giá hạng phòng này trong lần lưu trú này.",
+                            "Bạn đã đánh giá phòng này trong lần lưu trú này.",
                             deadline,
                             toResponse(review))
                     : new ReviewEligibilityResponse(
@@ -216,6 +204,14 @@ public class RoomTypeReviewService {
             return new ReviewEligibilityResponse(
                     false, "REVIEW_STAY_NOT_COMPLETED", "Bạn có thể đánh giá sau khi trả phòng.", deadline, null);
         }
+        if (booking.getAssignedRoom() == null) {
+            return new ReviewEligibilityResponse(
+                    false,
+                    "REVIEW_ROOM_NOT_ASSIGNED",
+                    "Chưa có thông tin phòng thực tế của lần lưu trú này.",
+                    deadline,
+                    null);
+        }
         if (clock.instant().isAfter(deadline)) {
             return new ReviewEligibilityResponse(
                     false,
@@ -225,7 +221,7 @@ public class RoomTypeReviewService {
                     null);
         }
         return new ReviewEligibilityResponse(
-                true, null, "Bạn có thể chia sẻ trải nghiệm về hạng phòng này.", deadline, null);
+                true, null, "Bạn có thể chia sẻ trải nghiệm về phòng đã lưu trú.", deadline, null);
     }
 
     private void ensureOwner(Booking booking) {
@@ -291,7 +287,8 @@ public class RoomTypeReviewService {
                 review.getDeletedAt(),
                 review.getDeletedBy() == null ? null : review.getDeletedBy().getFullName(),
                 review.getDeleteReason(),
-                review.getRepliedBy() == null ? null : review.getRepliedBy().getFullName());
+                review.getRepliedBy() == null ? null : review.getRepliedBy().getFullName(),
+                review.isLegacyRoomTypeReview());
     }
 
     private static BookingNotFoundException bookingNotFound() {

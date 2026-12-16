@@ -300,6 +300,7 @@ export function BookingHistorySection({
                       <ReviewAction
                         bookingId={booking.bookingId}
                         roomTypeName={booking.roomType.name}
+                        bookingCode={booking.bookingCode}
                       />
                     )}
                     {booking.bookingStatus === 'PENDING' && (

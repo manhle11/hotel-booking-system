@@ -90,8 +90,8 @@ export function RoomReviewsSection({ roomTypeId }: { roomTypeId: string }) {
         <div className="room-reviews__context">
           <h3>Mỗi chia sẻ đều giúp chúng tôi tốt hơn</h3>
           <p>
-            Chỉ tài khoản đã đặt phòng và trả phòng mới có thể gửi đánh giá. Điểm số được tổng hợp
-            từ những đánh giá đang hiển thị.
+            Chỉ tài khoản sở hữu đặt phòng mới có thể đánh giá, mỗi phòng một lần trong 30 ngày sau
+            khi trả phòng thực tế. Điểm hạng phòng được tổng hợp từ các đánh giá đang hiển thị.
           </p>
           <Link to="/account/bookings" className="review-text-link">
             Xem đặt phòng để đánh giá <ArrowRightOutlined />

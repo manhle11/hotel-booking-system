@@ -13,7 +13,10 @@ import com.hanbay.hotel.review.dto.ManagedReviewSummaryResponse;
 import com.hanbay.hotel.review.exception.ReviewException;
 import com.hanbay.hotel.review.repository.RoomTypeReviewRepository;
 import com.hanbay.hotel.review.service.RoomTypeReviewService;
+import com.hanbay.hotel.room.domain.Room;
+import com.hanbay.hotel.room.domain.RoomStatus;
 import com.hanbay.hotel.room.domain.RoomType;
+import com.hanbay.hotel.room.repository.RoomRepository;
 import com.hanbay.hotel.room.repository.RoomTypeRepository;
 import com.hanbay.hotel.user.domain.User;
 import com.hanbay.hotel.user.repository.UserRepository;
@@ -78,6 +81,9 @@ class RoomTypeReviewIntegrationTest {
     UserRepository users;
 
     @Autowired
+    RoomRepository rooms;
+
+    @Autowired
     BookingAccessTokenService tokens;
 
     @Autowired
@@ -136,31 +142,64 @@ class RoomTypeReviewIntegrationTest {
     }
 
     @Test
-    void oneReviewPerOrderAndTypeButOtherTypesAndLaterStaysRemainEligible() {
+    void eachRoomInOrderCanReviewAndTypeSummaryAggregatesAllRooms() {
         BookingOrder order = order();
         Booking first = booking(type, order);
-        Booking duplicate = booking(type, order);
-        RoomType suite = roomType();
-        Booking other = booking(suite, order);
-        service.create(first.getId(), new CreateReviewRequest(4, "Tốt"));
-        assertThatThrownBy(() -> service.create(duplicate.getId(), new CreateReviewRequest(5, null)))
+        Booking second = booking(type, order);
+        Booking suite = booking(roomType(), order);
+        service.create(first.getId(), new CreateReviewRequest(1, "Phòng thứ nhất"));
+        assertThat(service.eligibility(second.getId()).canReview()).isTrue();
+        service.create(second.getId(), new CreateReviewRequest(5, "Phòng thứ hai"));
+        service.create(suite.getId(), new CreateReviewRequest(5, null));
+        assertThat(service.summary(type.getId()).totalReviews()).isEqualTo(2);
+        assertThat(service.summary(type.getId()).averageRating()).isEqualTo(3.0);
+        assertThatThrownBy(() -> service.create(first.getId(), new CreateReviewRequest(5, null)))
                 .isInstanceOf(ReviewException.class);
-        assertThat(service.eligibility(other.getId()).canReview()).isTrue();
-        service.create(other.getId(), new CreateReviewRequest(5, null));
         service.create(booking(type, order()).getId(), new CreateReviewRequest(3, null));
+        assertThat(service.summary(type.getId()).totalReviews()).isEqualTo(3);
+    }
+
+    @Test
+    void oneRoomCanReviewWhileAnotherIsOccupiedAndDeadlinesAreIndependent() {
+        BookingOrder order = order();
+        Booking first = booking(type, order);
+        Booking second = booking(type, order);
+        jdbc.update("update bookings set status='CHECKED_IN',checked_out_at=null where id=?", second.getId());
+        assertThat(service.eligibility(first.getId()).canReview()).isTrue();
+        assertThat(service.eligibility(second.getId()).reasonCode()).isEqualTo("REVIEW_STAY_NOT_COMPLETED");
+        service.create(first.getId(), new CreateReviewRequest(4, "Đã trả trước"));
+        jdbc.update(
+                "update bookings set status='CHECKED_OUT',checked_out_at=? where id=?",
+                java.sql.Timestamp.from(NOW),
+                second.getId());
+        when(clock.instant()).thenReturn(NOW.plus(Duration.ofDays(30)));
+        assertThat(service.eligibility(first.getId()).reasonCode()).isEqualTo("REVIEW_ALREADY_EXISTS");
+        assertThat(service.eligibility(second.getId()).canReview()).isTrue();
+        when(clock.instant()).thenReturn(NOW.plus(Duration.ofDays(30)).plusNanos(1));
+        assertThat(service.eligibility(second.getId()).reasonCode()).isEqualTo("REVIEW_WINDOW_EXPIRED");
+    }
+
+    @Test
+    void concurrentRequestsForDifferentRoomsCreateTwoReviews() throws Exception {
+        BookingOrder order = order();
+        assertConcurrentReviews(
+                List.of(booking(type, order).getId(), booking(type, order).getId()), "created", "created");
         assertThat(service.summary(type.getId()).totalReviews()).isEqualTo(2);
     }
 
     @Test
-    void concurrentRequestsForTwoRoomsOfSameTypeCreateOnlyOneReview() throws Exception {
-        BookingOrder order = order();
-        Booking first = booking(type, order);
-        Booking second = booking(type, order);
+    void concurrentRequestsForSameRoomCreateOnlyOneReview() throws Exception {
+        Booking stay = booking(type, order());
+        assertConcurrentReviews(List.of(stay.getId(), stay.getId()), "created", "REVIEW_ALREADY_EXISTS");
+        assertThat(service.summary(type.getId()).totalReviews()).isEqualTo(1);
+    }
+
+    private void assertConcurrentReviews(List<UUID> bookingIds, String... expected) throws Exception {
         CountDownLatch start = new CountDownLatch(1);
         ExecutorService executor = Executors.newFixedThreadPool(2);
         try {
             List<Future<String>> results = new ArrayList<>();
-            for (UUID bookingId : List.of(first.getId(), second.getId())) {
+            for (UUID bookingId : bookingIds) {
                 results.add(executor.submit(() -> {
                     start.await();
                     signIn(owner, "ROLE_USER");
@@ -177,8 +216,7 @@ class RoomTypeReviewIntegrationTest {
             start.countDown();
             List<String> outcomes = new ArrayList<>();
             for (var result : results) outcomes.add(result.get(20, TimeUnit.SECONDS));
-            assertThat(outcomes).containsExactlyInAnyOrder("created", "REVIEW_ALREADY_EXISTS");
-            assertThat(service.summary(type.getId()).totalReviews()).isEqualTo(1);
+            assertThat(outcomes).containsExactlyInAnyOrder(expected);
         } finally {
             executor.shutdownNow();
         }
@@ -289,7 +327,7 @@ class RoomTypeReviewIntegrationTest {
     }
 
     @Test
-    void searchesNamesAndAnyBookingInTheReviewedRoomTypeWithoutWildcardExpansionOrDuplicates() {
+    void searchesOnlyReviewedBookingAndOrderWithoutWildcardExpansionOrDuplicates() {
         BookingOrder order = order();
         Booking first = booking(type, order);
         Booking second = booking(type, order);
@@ -298,25 +336,46 @@ class RoomTypeReviewIntegrationTest {
         jdbc.update("update room_type_reviews set reviewer_name = ? where id = ?", "Nguyễn Minh An", grouped.id());
         jdbc.update("update room_type_reviews set reviewer_name = ? where id = ?", "Khách %_đặc biệt", single.id());
         signIn(owner, "ROLE_MANAGER");
-        for (String search : List.of(
-                "nGUYỄN mINH",
-                order.getOrderCode().toLowerCase(Locale.ROOT),
-                first.getBookingCode(),
-                second.getBookingCode())) {
+        for (String search :
+                List.of("nGUYỄN mINH", order.getOrderCode().toLowerCase(Locale.ROOT), first.getBookingCode())) {
             var filter = new ManagedReviewFilter(type.getId(), null, false, null, search, null, null);
             var result = service.manage(filter, 0, 20);
             assertThat(result.content()).hasSize(1);
             assertThat(result.content().get(0).review().id()).isEqualTo(grouped.id());
             assertThat(result.content().get(0).stays())
                     .extracting(stay -> stay.bookingCode())
-                    .containsExactlyInAnyOrder(first.getBookingCode(), second.getBookingCode());
+                    .containsExactly(first.getBookingCode());
             assertThat(service.managedSummary(filter)).isEqualTo(new ManagedReviewSummaryResponse(1, 1, 0, 1));
         }
+        var otherRoom = new ManagedReviewFilter(type.getId(), null, false, null, second.getBookingCode(), null, null);
+        assertThat(service.manage(otherRoom, 0, 20).content()).isEmpty();
+        assertThat(service.managedSummary(otherRoom)).isEqualTo(new ManagedReviewSummaryResponse(0, 0, 0, 0));
         var literal = new ManagedReviewFilter(type.getId(), null, false, null, "%_", null, null);
         assertThat(service.manage(literal, 0, 20).content())
                 .extracting(row -> row.review().id())
                 .containsExactly(single.id());
         assertThat(service.managedSummary(literal)).isEqualTo(new ManagedReviewSummaryResponse(1, 1, 0, 0));
+    }
+
+    @Test
+    void historicalSharedReviewsRetainTheirScopeWithoutBlockingAnotherRoom() {
+        BookingOrder order = order();
+        Booking first = booking(type, order);
+        Booking second = booking(type, order);
+        var legacy = service.create(first.getId(), new CreateReviewRequest(2, "Đánh giá chung từ trước"));
+        jdbc.update("update room_type_reviews set legacy_room_type_review=true where id=?", legacy.id());
+        signIn(owner, "ROLE_MANAGER");
+        var search = new ManagedReviewFilter(type.getId(), null, false, null, second.getBookingCode(), null, null);
+        var shared = service.manage(search, 0, 20).content().get(0);
+        assertThat(shared.legacyRoomTypeReview()).isTrue();
+        assertThat(shared.stays())
+                .extracting(stay -> stay.bookingCode())
+                .containsExactlyInAnyOrder(first.getBookingCode(), second.getBookingCode());
+        assertThat(service.eligibility(first.getId()).canReview()).isFalse();
+        assertThat(service.eligibility(second.getId()).canReview()).isTrue();
+        service.create(second.getId(), new CreateReviewRequest(5, "Đánh giá riêng của phòng thứ hai"));
+        assertThat(service.summary(type.getId()).totalReviews()).isEqualTo(2);
+        assertThat(service.manage(search, 0, 20).content()).hasSize(2);
     }
 
     @Test
@@ -394,10 +453,17 @@ class RoomTypeReviewIntegrationTest {
     }
 
     private Booking booking(RoomType roomType, BookingOrder order) {
+        Room room = rooms.saveAndFlush(Room.builder()
+                .roomType(roomType)
+                .roomNumber(UUID.randomUUID().toString().substring(0, 20))
+                .status(RoomStatus.AVAILABLE)
+                .floor(2)
+                .build());
         Booking booking = Booking.builder()
                 .bookingCode("REVIEW-" + UUID.randomUUID())
                 .bookedBy(owner)
                 .roomType(roomType)
+                .assignedRoom(room)
                 .checkInDate(LocalDate.of(2026, 11, 7))
                 .checkOutDate(LocalDate.of(2026, 11, 9))
                 .status(BookingStatus.CHECKED_OUT)

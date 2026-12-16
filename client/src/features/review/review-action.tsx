@@ -22,9 +22,11 @@ const ratingLabels = [
 interface Props {
   bookingId: string;
   roomTypeName: string;
+  roomNumber?: string | null;
+  bookingCode?: string;
 }
 
-export function ReviewAction({ bookingId, roomTypeName }: Props) {
+export function ReviewAction({ bookingId, roomTypeName, roomNumber, bookingCode }: Props) {
   const { isAuthenticated, session } = useAuth();
   const [open, setOpen] = useState(false);
   const [form] = Form.useForm<{ rating: number; comment?: string }>();
@@ -44,7 +46,7 @@ export function ReviewAction({ bookingId, roomTypeName }: Props) {
       client.setQueryData<ReviewEligibility>(queryKey, (old) => ({
         canReview: false,
         reasonCode: 'REVIEW_ALREADY_EXISTS',
-        message: 'Bạn đã đánh giá hạng phòng này trong lần lưu trú này.',
+        message: 'Bạn đã đánh giá phòng này trong lần lưu trú này.',
         deadline: old?.deadline ?? null,
         review,
       }));
@@ -67,11 +69,11 @@ export function ReviewAction({ bookingId, roomTypeName }: Props) {
   return (
     <>
       <Button className="review-write-button" icon={<EditOutlined />} onClick={() => setOpen(true)}>
-        {data?.review ? 'Xem đánh giá của bạn' : 'Đánh giá hạng phòng'}
+        {data?.review ? 'Xem đánh giá của bạn' : 'Đánh giá phòng đã ở'}
       </Button>
       <Modal
         className="review-compose"
-        title={`Đánh giá ${roomTypeName}`}
+        title={`Đánh giá ${roomNumber ? `phòng ${roomNumber} · ` : ''}${roomTypeName}${bookingCode ? ` · ${bookingCode}` : ''}`}
         open={open}
         width={560}
         onCancel={() => !submit.isPending && setOpen(false)}
@@ -148,7 +150,7 @@ export function ReviewAction({ bookingId, roomTypeName }: Props) {
             <div className="review-compose__note">
               <SafetyCertificateOutlined />
               <span>
-                Đánh giá gắn với lần lưu trú của tài khoản bạn.
+                Mỗi phòng trong đơn được đánh giá một lần sau khi trả phòng.
                 {data.deadline && (
                   <> Có thể gửi đến {dayjs(data.deadline).format('HH:mm DD/MM/YYYY')}.</>
                 )}

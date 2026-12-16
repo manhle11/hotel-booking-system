@@ -251,6 +251,24 @@ JOIN (VALUES
     (16, 1, '[MẪU ĐÃ XÓA] Nội dung quảng cáo không liên quan.')
 ) AS r(n, rating, comment) ON r.n = p.n;
 
+-- Dedicated physical-room fixtures make per-booking reviews resolvable without changing real rooms.
+-- Run for existing demo bookings too, so rerunning an older seed repairs missing room links.
+INSERT INTO rooms(id, room_type_id, room_number, floor, status, note, created_at)
+SELECT md5('hanbay-review-demo-room-' || p.code || '-' || p.n)::uuid,
+       t.id, 'RV-DEMO-' || p.label || '-' || p.n, 0, 'AVAILABLE', 'Phòng mẫu kiểm thử đánh giá; không dùng vận hành', CURRENT_TIMESTAMP
+FROM (VALUES ('DELUXE_TWIN', 'TWIN', 1), ('DELUXE_TWIN', 'TWIN', 2), ('DELUXE_KING', 'KING', 1)) p(code, label, n)
+JOIN room_types t ON t.code=p.code
+WHERE EXISTS (SELECT 1 FROM bookings b WHERE b.booking_code='RV-DEMO-01')
+ON CONFLICT (id) DO NOTHING;
+
+UPDATE bookings b
+SET assigned_room_id = md5('hanbay-review-demo-room-' || t.code || '-' ||
+    CASE WHEN t.code='DELUXE_TWIN' AND b.order_room_number=2 THEN '2' ELSE '1' END)::uuid
+FROM room_types t
+WHERE b.room_type_id=t.id AND t.code IN ('DELUXE_TWIN','DELUXE_KING')
+    AND b.assigned_room_id IS NULL AND b.status IN ('CHECKED_IN','CHECKED_OUT')
+    AND b.id IN (SELECT md5('hanbay-review-demo-booking-' || n)::uuid FROM generate_series(1,21) n);
+
 -- Print public links and stable IDs for API checks without exposing real data.
 SELECT code AS room_type_code, name, '/room-types/' || id AS public_path
 FROM room_types WHERE code IN ('DELUXE_TWIN', 'DELUXE_KING') ORDER BY code;

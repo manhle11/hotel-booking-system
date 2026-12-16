@@ -98,7 +98,7 @@ try {
   await page.goto(`${frontend}/booking-orders/${process.env.REVIEW_TEST_GUEST_ORDER}`);
   await page.getByRole('heading', { name: 'Đơn đặt phòng của bạn' }).waitFor();
   await page.getByText('Đã trả phòng', { exact: true }).waitFor();
-  assert.equal(await page.getByRole('button', { name: /Đánh giá hạng phòng/ }).count(), 0);
+  assert.equal(await page.getByRole('button', { name: /Đánh giá phòng đã ở/ }).count(), 0);
   const setSession = async (token, roles, id) =>
     page.evaluate(
       ({ token, roles, id }) => {
@@ -127,7 +127,14 @@ try {
   });
   assert.equal(stillGuest.status(), 404, 'Logging in must not claim a guest booking');
   await page.goto(`${frontend}/booking-orders/${process.env.REVIEW_TEST_ORDER_ID}`);
-  await page.getByRole('button', { name: /Đánh giá hạng phòng/ }).click();
+  const roomReviewActions = page.getByRole('button', { name: /Đánh giá phòng đã ở/ });
+  await roomReviewActions.nth(1).waitFor();
+  assert.equal(
+    await roomReviewActions.count(),
+    2,
+    'Two rooms of the same type need separate review actions',
+  );
+  await roomReviewActions.nth(1).click();
   await page.getByRole('dialog').locator('.ant-rate-star-second').nth(3).click();
   await page
     .getByRole('dialog')
@@ -138,6 +145,21 @@ try {
     .screenshot({ path: '/private/tmp/hanbay-review-compose-mobile.png' });
   await page.getByRole('button', { name: 'Gửi đánh giá', exact: true }).click();
   await page.getByRole('button', { name: /Xem đánh giá của bạn/ }).waitFor();
+  assert.equal(
+    await roomReviewActions.count(),
+    1,
+    'The other room must retain its own review action',
+  );
+  const remainingEligibility = await context.request.get(
+    `${backend}/api/v1/bookings/${process.env.REVIEW_TEST_UNREVIEWED_BOOKING}/review-eligibility`,
+    { headers: { Authorization: `Bearer ${process.env.REVIEW_TEST_CUSTOMER_TOKEN}` } },
+  );
+  assert.equal(remainingEligibility.status(), 200);
+  assert.equal(
+    (await remainingEligibility.json()).data.canReview,
+    true,
+    'Reviewing one room must not block the other',
+  );
   await page.goto(`${frontend}/room-types/${process.env.REVIEW_TEST_TYPE}`);
   await page
     .getByText('Phòng sạch, yên tĩnh và thoải mái. Một kỳ nghỉ đáng nhớ.', { exact: true })

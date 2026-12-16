@@ -21,6 +21,7 @@ export interface ReviewStay {
   checkedOutAt: string | null;
 }
 export interface ManagedReview {
+  legacyRoomTypeReview?: boolean;
   review: RoomReview;
   bookingCode: string;
   orderCode: string | null;

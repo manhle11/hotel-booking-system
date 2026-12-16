@@ -690,6 +690,14 @@ export function ReviewManagementPage() {
                 },
               ]}
             />
+            {selected.legacyRoomTypeReview && (
+              <Alert
+                type="info"
+                showIcon
+                title="Đánh giá chung theo hạng phòng từ dữ liệu cũ"
+                description="Nhận xét này bao quát nhiều phòng và không được dùng để chấm chất lượng từng phòng cụ thể."
+              />
+            )}
             {selected.stays.map((stay) => (
               <Card
                 className="managed-review-stay"

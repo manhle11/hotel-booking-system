@@ -22,8 +22,6 @@ public interface RoomTypeReviewRepository
         extends JpaRepository<RoomTypeReview, UUID>, JpaSpecificationExecutor<RoomTypeReview>, RoomTypeReviewQueries {
     Optional<RoomTypeReview> findByBookingId(UUID bookingId);
 
-    Optional<RoomTypeReview> findByOrderIdAndRoomTypeId(UUID orderId, UUID roomTypeId);
-
     @EntityGraph(attributePaths = "roomType")
     @Query("select r from RoomTypeReview r where r.deletedAt is null "
             + "and (:roomTypeId is null or r.roomType.id = :roomTypeId) "
@@ -39,8 +37,8 @@ public interface RoomTypeReviewRepository
             + "b.checkInDate as checkInDate, b.checkOutDate as checkOutDate, "
             + "b.checkedInAt as checkedInAt, b.checkedOutAt as checkedOutAt "
             + "from RoomTypeReview r join Booking b on "
-            + "(r.order is null and b.id = r.booking.id) or "
-            + "(r.order is not null and b.order.id = r.order.id and b.roomType.id = r.roomType.id) "
+            + "(r.legacyRoomTypeReview = false and b.id = r.booking.id) or "
+            + "(r.legacyRoomTypeReview = true and b.order.id = r.order.id and b.roomType.id = r.roomType.id) "
             + "left join b.assignedRoom room where r.id in :reviewIds "
             + "order by r.id, b.orderRoomNumber, b.bookingCode")
     List<ManagedStay> findManagedStays(@Param("reviewIds") Collection<UUID> reviewIds);
