@@ -30,10 +30,12 @@ type Values = {
 export function CreateQualityTicketDialog({
   period,
   aspectCode,
+  initialReviewIds = [],
   close,
 }: {
   period: Period;
   aspectCode?: string;
+  initialReviewIds?: string[];
   close: () => void;
 }) {
   const [form] = Form.useForm<Values>();
@@ -70,7 +72,9 @@ export function CreateQualityTicketDialog({
     onSuccess: async (ticket) => {
       await client.invalidateQueries({ queryKey: ['quality'] });
       close();
-      navigate(`${ROUTE_PATHS.qualityTickets}/${ticket.id}?${qualitySearch(period)}`);
+      navigate(
+        `${ROUTE_PATHS.qualityTickets}/${ticket.id}?${qualitySearch(period, selectedAspect ? { aspect: selectedAspect } : {})}`,
+      );
     },
   });
   return (
@@ -99,7 +103,7 @@ export function CreateQualityTicketDialog({
         initialValues={{
           aspectCode,
           severity: 'MEDIUM',
-          reviewIds: [],
+          reviewIds: initialReviewIds,
           due: dayjs().tz(HOTEL_TIME_ZONE).add(1, 'day').format('YYYY-MM-DDTHH:mm'),
         }}
       >

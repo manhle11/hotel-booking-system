@@ -77,12 +77,15 @@ export function QualityTicketDetailPage() {
     queryKey,
     queryFn: ({ signal }) => qualityOperations.ticket(id, signal),
   });
-  const back = `${ROUTE_PATHS.qualityTickets}?${qualitySearch(period, params.get('view') === 'table' ? { view: 'table' } : {})}`;
+  const aspect = params.get('aspect');
+  const back = aspect
+    ? `${ROUTE_PATHS.qualityAspects}/${encodeURIComponent(aspect)}?${qualitySearch(period)}`
+    : `${ROUTE_PATHS.qualityTickets}?${qualitySearch(period, params.get('view') === 'table' ? { view: 'table' } : {})}`;
 
   return (
     <>
       <Link to={back}>
-        <ArrowLeftOutlined /> Danh sách ticket
+        <ArrowLeftOutlined /> {aspect ? 'Quản lý khía cạnh' : 'Danh sách ticket'}
       </Link>
       {detail.isPending && (
         <Skeleton active paragraph={{ rows: 8 }} aria-label="Đang tải chi tiết ticket" />

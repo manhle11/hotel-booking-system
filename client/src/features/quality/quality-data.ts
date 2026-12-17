@@ -332,9 +332,11 @@ export type TicketPatch = {
   verificationNote?: string;
 };
 
-export type TicketFilters = Period & {
+export type TicketFilters = Partial<Period> & {
   status?: TicketStatus;
   department?: string;
+  aspect?: string;
+  activeOnly?: boolean;
   page: number;
   size: number;
 };
@@ -368,6 +370,21 @@ export type AspectDetail = {
   impact: { ticketId: string; before: number | null; after: number | null }[];
 };
 
+export type AspectSummary = {
+  code: string;
+  label: string;
+  departmentId: string;
+  departmentName: string;
+  critical: boolean;
+  pos: number;
+  neg: number;
+  neu: number;
+  score: number | null;
+  openTickets: number;
+  inProgressTickets: number;
+  overdueTickets: number;
+};
+
 export type ReportType = 'weekly' | 'monthly';
 export type QualityReport = Period & { type: ReportType; overview: Overview; scores: Score[] };
 
@@ -387,6 +404,8 @@ export type Rule = RuleInput & { id: string };
 export type NotificationPreferences = { emailEnabled: boolean; emailConfigured: boolean };
 
 export const qualityOperations = {
+  aspectSummary: (period: Period, signal?: AbortSignal) =>
+    get<AspectSummary[]>('/aspects/summary', period, signal),
   tickets: (filters: TicketFilters, signal?: AbortSignal) =>
     get<PageResponse<TicketRecord>>('/tickets', filters, signal),
   ticket: (id: string, signal?: AbortSignal) =>

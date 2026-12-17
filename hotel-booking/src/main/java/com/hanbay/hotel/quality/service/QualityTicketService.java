@@ -29,12 +29,38 @@ public class QualityTicketService {
     private final NotificationService notifications;
     private final Clock clock;
 
-    public PageResponse<Ticket> list(Status status, int page, int size, LocalDate from, LocalDate to, UUID department) {
+    public PageResponse<Ticket> list(
+            Status status,
+            int page,
+            int size,
+            LocalDate from,
+            LocalDate to,
+            UUID department,
+            String aspect,
+            boolean activeOnly) {
         Scope scope = access.require();
         if (page < 0 || size < 1 || size > 100 || page > Integer.MAX_VALUE / size)
             throw QualityException.invalid("Phân trang không hợp lệ");
         StringBuilder filter = new StringBuilder(QualityRepository.ticketScope());
         var parameters = store.params(scope).addValue("limit", size).addValue("offset", Math.multiplyExact(page, size));
+        if (activeOnly) filter.append(" AND t.status IN ('OPEN','IN_PROGRESS')");
+        if (aspect != null) {
+            var catalog = store.catalog().stream()
+                    .filter(a -> a.code().equals(aspect))
+                    .findFirst()
+                    .orElseThrow(QualityException::missing);
+            access.department(scope, catalog.departmentId());
+            parameters.addValue("aspect", aspect);
+            filter.append(
+                    """
+                    AND (t.aspect_code=:aspect OR (t.aspect_code IS NULL AND EXISTS (
+                        SELECT 1 FROM qm_review_aspect a WHERE a.aspect_code=:aspect
+                        AND COALESCE(a.corrected_sentiment,a.sentiment)='NEGATIVE'
+                        AND (a.review_id=t.review_id OR EXISTS (
+                            SELECT 1 FROM qm_ticket_review tr WHERE tr.ticket_id=t.id AND tr.review_id=a.review_id))
+                    )))
+                    """);
+        }
         if (status != null) {
             filter.append(
                     status == Status.RESOLVED ? " AND t.status IN ('RESOLVED','CLOSED')" : " AND t.status=:status");
@@ -67,7 +93,10 @@ public class QualityTicketService {
                 store.jdbc()
                         .query(
                                 "SELECT t.* FROM qm_ticket t WHERE " + filter
-                                        + " ORDER BY t.created_at DESC,t.id LIMIT :limit OFFSET :offset",
+                                        + (activeOnly
+                                                ? " ORDER BY CASE t.severity WHEN 'CRITICAL' THEN 0 WHEN 'HIGH' THEN 1 WHEN 'MEDIUM' THEN 2 ELSE 3 END,t.sla_due_at,t.id"
+                                                : " ORDER BY t.created_at DESC,t.id")
+                                        + " LIMIT :limit OFFSET :offset",
                                 parameters,
                                 store.ticketMapper()),
                 page,

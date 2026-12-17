@@ -316,6 +316,7 @@ try {
   await page.getByRole('table', { name: 'Bảng ticket' }).waitFor();
   await audit(page, 'ticket table');
   await page.goto(`${frontend}/quality/aspects/ROOMS%23CLEANLINESS`);
+  await page.getByRole('tab', { name: 'Thống kê & hiệu quả' }).click();
   await page.getByRole('heading', { name: 'Phân bố cảm xúc' }).waitFor();
   await audit(page, 'aspect detail');
   await page.goto(`${frontend}/quality/rooms`);

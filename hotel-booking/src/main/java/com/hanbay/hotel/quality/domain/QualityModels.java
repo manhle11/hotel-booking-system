@@ -207,6 +207,20 @@ public final class QualityModels {
 
     public record TicketImpact(UUID ticketId, Double before, Double after) {}
 
+    public record AspectSummary(
+            String code,
+            String label,
+            UUID departmentId,
+            String departmentName,
+            boolean critical,
+            long pos,
+            long neg,
+            long neu,
+            Double score,
+            long openTickets,
+            long inProgressTickets,
+            long overdueTickets) {}
+
     public record AspectDetail(
             Catalog aspect,
             List<Score> trend,

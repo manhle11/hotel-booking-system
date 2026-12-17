@@ -1214,6 +1214,73 @@ class QualityBackendIntegrationTest {
     }
 
     @Test
+    void aspectWorkspaceSummarizesFeedbackAndKeepsOlderOpenWorkVisible() throws Exception {
+        stub(aspects(CLEAN));
+        UUID old = createReview(2, "Nhà tắm còn bẩn.");
+        worker.runOnce();
+        UUID recent = createReview(5, "Phòng chưa sạch.");
+        worker.runOnce();
+        jdbc.update("UPDATE qm_review SET created_at=now()-interval '40 days' WHERE id=?", old);
+        jdbc.update(
+                "UPDATE qm_ticket SET created_at=now()-interval '40 days',sla_due_at=now()-interval '1 day' WHERE review_id=?",
+                old);
+        UUID urgent = jdbc.queryForObject(
+                "SELECT id FROM qm_ticket WHERE review_id=? AND aspect_code=?", UUID.class, old, CLEAN);
+        jdbc.update("UPDATE qm_ticket SET severity='CRITICAL' WHERE id=?", urgent);
+        UUID grouped = uuid(mvc.perform(json(
+                        post(API + "/tickets").with(manager()),
+                        Map.of(
+                                "title",
+                                "Kiểm tra chung việc vệ sinh",
+                                "departmentId",
+                                housekeeping,
+                                "severity",
+                                "MEDIUM",
+                                "reviewIds",
+                                List.of(old, recent))))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsByteArray());
+        mvc.perform(json(
+                        patch(API + "/tickets/" + grouped).with(manager()),
+                        Map.of("version", 0, "status", "IN_PROGRESS")))
+                .andExpect(status().isOk());
+        stub(aspects(SERVICE));
+        createReview(5, "Nhân viên hỗ trợ chậm.");
+        worker.runOnce();
+        aggregation.refresh();
+        mvc.perform(get(API + "/aspects/summary").with(manager()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[?(@.code=='" + CLEAN + "')].neg").value(org.hamcrest.Matchers.hasItem(1)))
+                .andExpect(jsonPath("$.data[?(@.code=='" + CLEAN + "')].openTickets")
+                        .value(org.hamcrest.Matchers.hasItem(3)))
+                .andExpect(jsonPath("$.data[?(@.code=='" + CLEAN + "')].inProgressTickets")
+                        .value(org.hamcrest.Matchers.hasItem(1)))
+                .andExpect(jsonPath("$.data[?(@.code=='" + CLEAN + "')].overdueTickets")
+                        .value(org.hamcrest.Matchers.hasItem(2)));
+        mvc.perform(get(API + "/tickets").with(manager()).param("aspect", CLEAN).param("activeOnly", "true"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(4))
+                .andExpect(jsonPath("$.data.content[0].id").value(urgent.toString()));
+        mvc.perform(get(API + "/aspects/summary").with(user(head.toString()).roles("HOUSEKEEPER")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[*].departmentId")
+                        .value(org.hamcrest.Matchers.everyItem(org.hamcrest.Matchers.is(housekeeping.toString()))));
+        mvc.perform(get(API + "/tickets")
+                        .with(user(unrelated.toString()).roles("RECEPTIONIST"))
+                        .param("aspect", CLEAN))
+                .andExpect(status().isForbidden());
+        mvc.perform(get(API + "/aspects/summary").with(user(staff.toString()).roles("HOUSEKEEPER")))
+                .andExpect(status().isForbidden());
+        mvc.perform(get(API + "/aspects/summary")
+                        .with(manager())
+                        .param("from", "2026-12-17")
+                        .param("to", "2026-01-01"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     void comparesAspectScoresAroundTheDayATicketWasResolved() throws Exception {
         stub(aspects(CLEAN));
         UUID before = createReview(5, "Phòng còn bụi.");

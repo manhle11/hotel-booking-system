@@ -1,5 +1,33 @@
 # Xử lý ticket chất lượng qua quản lý
 
+## Quản lý theo khía cạnh
+
+Trang **Khía cạnh** hiển thị danh sách đầy đủ tên khía cạnh, số phản ánh tiêu
+cực và số ticket còn cần xử lý. Mặc định sắp theo số phản ánh tiêu cực trong
+kỳ, tự mở khía cạnh đầu tiên. Có thể tìm không dấu, lọc bộ phận, đổi sang
+sắp theo điểm hoặc xem cả khía cạnh chưa có phản ánh.
+
+- **Phản ánh**: đọc bình luận, xem phòng/nguồn/ngày, mở chi tiết để kiểm tra
+  nhãn, chọn nhiều phản ánh cùng vấn đề và bấm **Tạo ticket chung**. Các lựa
+  chọn được chuyển vào biểu mẫu tạo ticket, không phải chọn lại.
+- **Ticket cần xử lý**: xem cả ticket còn mở từ các kỳ trước, sắp mức độ cao
+  trước rồi đến hạn sớm. Mở ticket và dùng **Quản lý khía cạnh** để quay lại.
+- **Thống kê & hiệu quả**: xem xu hướng, phân bố cảm xúc, phòng được nhắc
+  và so sánh điểm trước/sau khắc phục.
+
+Số phản ánh được tính theo kỳ đã chọn; số ticket cần xử lý/quá hạn phản ánh
+tình trạng hiện tại. Một bình luận có thể nhắc nhiều khía cạnh, một ticket
+tổng hợp có thể liên quan nhiều khía cạnh; không cộng các số này để suy ra
+số bình luận hoặc số ticket duy nhất của toàn khách sạn. Khía cạnh không
+có dữ liệu có điểm trống, không được coi là điểm 0.
+
+API đọc mới: `GET /api/v1/quality/aspects/summary?from=...&to=...`. API ticket
+hỗ trợ `aspect` và `activeOnly=true`; khi không truyền ngày, lấy cả công việc
+còn mở từ kỳ trước. Phân quyền Quality theo bộ phận vẫn được áp dụng.
+Thay đổi giao diện này cần backend mới, không cần migration bổ sung.
+
+## Các bước xử lý
+
 1. Quản lý xem trang **Khía cạnh**, chọn kỳ và đọc các phản ánh tiêu cực.
 2. Chọn **Tạo ticket cho khía cạnh**, đặt tên vấn đề cụ thể và chọn các review
    cùng vấn đề. Có thể chọn tối đa 50 review, kể cả qua nhiều trang.
