@@ -14,6 +14,7 @@ import com.hanbay.hotel.review.dto.CreateReviewRequest;
 import com.hanbay.hotel.review.exception.ReviewException;
 import com.hanbay.hotel.review.repository.RoomTypeReviewRepository;
 import com.hanbay.hotel.review.service.RoomTypeReviewService;
+import com.hanbay.hotel.room.domain.Room;
 import com.hanbay.hotel.room.domain.RoomType;
 import com.hanbay.hotel.room.repository.RoomTypeRepository;
 import com.hanbay.hotel.user.domain.User;
@@ -39,9 +40,6 @@ class RoomTypeReviewServiceTest {
     BookingRepository bookings;
 
     @Mock
-    BookingOrderRepository orders;
-
-    @Mock
     RoomTypeRepository roomTypes;
 
     @Mock
@@ -60,7 +58,6 @@ class RoomTypeReviewServiceTest {
         service = new RoomTypeReviewService(
                 reviews,
                 bookings,
-                orders,
                 roomTypes,
                 users,
                 currentUser,
@@ -72,6 +69,8 @@ class RoomTypeReviewServiceTest {
                 .id(UUID.randomUUID())
                 .bookedBy(owner)
                 .roomType(type)
+                .assignedRoom(
+                        Room.builder().id(UUID.randomUUID()).roomNumber("201").build())
                 .status(BookingStatus.CHECKED_OUT)
                 .checkedOutAt(NOW.minus(Duration.ofDays(1)))
                 .build();
@@ -115,6 +114,8 @@ class RoomTypeReviewServiceTest {
                 .id(booking.getId())
                 .bookedBy(owner)
                 .roomType(type)
+                .assignedRoom(
+                        Room.builder().id(UUID.randomUUID()).roomNumber("201").build())
                 .status(status)
                 .build();
         authorized();
@@ -127,6 +128,8 @@ class RoomTypeReviewServiceTest {
                 .id(booking.getId())
                 .bookedBy(owner)
                 .roomType(type)
+                .assignedRoom(
+                        Room.builder().id(UUID.randomUUID()).roomNumber("201").build())
                 .status(BookingStatus.CHECKED_OUT)
                 .checkedOutAt(NOW.minus(Duration.ofDays(30)))
                 .build();
@@ -135,7 +138,6 @@ class RoomTypeReviewServiceTest {
         var later = new RoomTypeReviewService(
                 reviews,
                 bookings,
-                orders,
                 roomTypes,
                 users,
                 currentUser,
@@ -150,6 +152,8 @@ class RoomTypeReviewServiceTest {
                 .id(booking.getId())
                 .bookedBy(owner)
                 .roomType(type)
+                .assignedRoom(
+                        Room.builder().id(UUID.randomUUID()).roomNumber("201").build())
                 .status(BookingStatus.CHECKED_OUT)
                 .build();
         authorized();
@@ -174,21 +178,47 @@ class RoomTypeReviewServiceTest {
     }
 
     @Test
-    void sameRoomTypeInOrderSharesReviewAndUsesLatestActualCheckout() {
+    void roomsOfSameTypeHaveIndependentReviewsAndCheckoutDeadlines() {
         authorized();
         BookingOrder order =
                 BookingOrder.builder().id(UUID.randomUUID()).bookedBy(owner).build();
         booking.assignOrder(order, 1);
-        when(bookings.findLatestCheckOutForReview(order.getId(), type.getId())).thenReturn(NOW);
-        assertThat(service.eligibility(booking.getId()).deadline()).isEqualTo(NOW.plus(Duration.ofDays(30)));
-        var review = RoomTypeReview.builder()
+        Booking second = Booking.builder()
+                .id(UUID.randomUUID())
                 .order(order)
                 .roomType(type)
-                .reviewerName("An")
-                .rating(5)
+                .assignedRoom(
+                        Room.builder().id(UUID.randomUUID()).roomNumber("202").build())
+                .status(BookingStatus.CHECKED_OUT)
+                .checkedOutAt(NOW)
                 .build();
-        when(reviews.findByOrderIdAndRoomTypeId(order.getId(), type.getId())).thenReturn(Optional.of(review));
+        when(bookings.findById(second.getId())).thenReturn(Optional.of(second));
+        when(reviews.findByBookingId(booking.getId()))
+                .thenReturn(Optional.of(RoomTypeReview.builder()
+                        .booking(booking)
+                        .order(order)
+                        .roomType(type)
+                        .reviewerName("An")
+                        .rating(5)
+                        .build()));
         assertThat(service.eligibility(booking.getId()).canReview()).isFalse();
+        assertThat(service.eligibility(second.getId()).canReview()).isTrue();
+        assertThat(service.eligibility(second.getId()).deadline()).isEqualTo(NOW.plus(Duration.ofDays(30)));
+        assertThat(service.eligibility(booking.getId()).deadline())
+                .isEqualTo(booking.getCheckedOutAt().plus(Duration.ofDays(30)));
+    }
+
+    @Test
+    void checkedOutBookingWithoutPhysicalRoomCannotReview() {
+        booking = Booking.builder()
+                .id(booking.getId())
+                .bookedBy(owner)
+                .roomType(type)
+                .status(BookingStatus.CHECKED_OUT)
+                .checkedOutAt(NOW)
+                .build();
+        authorized();
+        assertThat(service.eligibility(booking.getId()).reasonCode()).isEqualTo("REVIEW_ROOM_NOT_ASSIGNED");
     }
 
     @Test

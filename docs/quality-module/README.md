@@ -80,6 +80,8 @@ commit trong `room_type_reviews` nhưng chưa có trong Quality. Cùng cơ chế
 này tự nạp lịch sử khi triển khai hoặc bật lại Quality, rồi tiếp tục nhận
 đánh giá mới. Không gọi model trong request gửi đánh giá của khách.
 
+- Mỗi đánh giá mới gắn một booking/phòng đã trả. Hai phòng cùng hạng trong một đơn có hai đánh giá độc lập; bản đồng bộ lấy phòng thực tế của đúng booking, không dùng phòng đại diện cho cả hạng.
+- Đánh giá chung nhiều phòng từ trước migration `V202612162130` giữ `booking_id` để tổng hợp theo hạng nhưng để trống `room_id`/`room_no`. Chúng không góp điểm hoặc số phàn nàn vào một phòng cụ thể; không nhân bản sang tất cả phòng.
 - Nguồn là `PMS_REVIEW`; `external_id` là UUID đánh giá gốc. Unique key
   `(source, external_id)` và khóa `FOR UPDATE SKIP LOCKED` ngăn nhập trùng
   khi chạy lại, khởi động lại hoặc có nhiều worker.

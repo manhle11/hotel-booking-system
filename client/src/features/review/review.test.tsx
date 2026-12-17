@@ -142,7 +142,7 @@ function mount(component: React.ReactNode, route = '/') {
 describe('account reviews', () => {
   it('requires stars and submits the signed-in customer score and comment', async () => {
     mount(<ReviewAction bookingId="booking-1" roomTypeName="Deluxe Twin" />);
-    fireEvent.click(screen.getByRole('button', { name: /Đánh giá hạng phòng/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Đánh giá phòng đã ở/ }));
     await screen.findByLabelText('Số sao đánh giá');
     fireEvent.click(screen.getByRole('button', { name: 'Gửi đánh giá' }));
     await screen.findAllByText('Vui lòng chọn từ 1 đến 5 sao');
@@ -171,7 +171,7 @@ describe('account reviews', () => {
         review: null,
       });
       mount(<ReviewAction bookingId="booking-1" roomTypeName="Deluxe Twin" />);
-      fireEvent.click(screen.getByRole('button', { name: /Đánh giá hạng phòng/ }));
+      fireEvent.click(screen.getByRole('button', { name: /Đánh giá phòng đã ở/ }));
       expect(await screen.findByText(reason)).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Gửi đánh giá' })).not.toBeInTheDocument();
       expect(createReview).not.toHaveBeenCalled();
@@ -187,7 +187,7 @@ describe('account reviews', () => {
       review,
     });
     mount(<ReviewAction bookingId="booking-1" roomTypeName="Deluxe Twin" />);
-    fireEvent.click(screen.getByRole('button', { name: /Đánh giá hạng phòng/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Đánh giá phòng đã ở/ }));
     expect(await screen.findByText(review.comment!)).toBeInTheDocument();
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
   });
@@ -206,6 +206,17 @@ describe('account reviews', () => {
 });
 
 describe('manager reviews', () => {
+  it('identifies historical shared reviews in the stay details', async () => {
+    vi.mocked(getManagedReviews).mockResolvedValue(
+      pageOf([{ ...managed, legacyRoomTypeReview: true }]),
+    );
+    mount(<ReviewManagementPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Chi tiết lưu trú' }));
+    expect(
+      await screen.findByText('Đánh giá chung theo hạng phòng từ dữ liệu cũ'),
+    ).toBeInTheDocument();
+  });
+
   it('shows whole-result counts rather than current-page counts and keeps them across pagination', async () => {
     vi.mocked(getManagedReviewSummary).mockResolvedValue({
       totalReviews: 45,
@@ -492,6 +503,6 @@ it('uses the page returned by the server when deletion removes the last page', a
 it('hides the review action and makes no eligibility request when signed out', () => {
   authenticated = false;
   mount(<ReviewAction bookingId="booking-1" roomTypeName="Deluxe Twin" />);
-  expect(screen.queryByRole('button', { name: /Đánh giá hạng phòng/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Đánh giá phòng đã ở/ })).not.toBeInTheDocument();
   expect(getReviewEligibility).not.toHaveBeenCalled();
 });

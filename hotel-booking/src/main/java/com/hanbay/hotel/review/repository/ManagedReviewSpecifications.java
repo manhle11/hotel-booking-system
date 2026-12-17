@@ -44,12 +44,12 @@ public final class ManagedReviewSpecifications {
                 String pattern = "%" + text + "%";
                 var order = root.join("order", JoinType.LEFT);
                 var booking = root.join("booking");
-                // A review covers every booking of this room type in the same order.
+                // Only historical shared reviews cover other bookings of the same room type.
                 var related = query.subquery(Integer.class);
                 var stay = related.from(Booking.class);
                 related.select(cb.literal(1))
                         .where(
-                                cb.isNotNull(root.get("order")),
+                                cb.isTrue(root.get("legacyRoomTypeReview")),
                                 cb.equal(stay.get("order"), root.get("order")),
                                 cb.equal(stay.get("roomType"), root.get("roomType")),
                                 cb.like(cb.lower(stay.get("bookingCode")), pattern, '\\'));

@@ -12,4 +12,5 @@ public record ManagedReviewResponse(
         Instant deletedAt,
         String deletedByName,
         String deleteReason,
-        String repliedByName) {}
+        String repliedByName,
+        boolean legacyRoomTypeReview) {}

@@ -37,6 +37,10 @@ public class RoomTypeReview extends BaseEntity {
     @JoinColumn(name = "reviewer_id")
     private User reviewer;
 
+    // Historical reviews shared by multiple bookings cannot identify a physical room reliably.
+    @Column(nullable = false)
+    private boolean legacyRoomTypeReview;
+
     @Column(nullable = false, length = 150)
     private String reviewerName;
 

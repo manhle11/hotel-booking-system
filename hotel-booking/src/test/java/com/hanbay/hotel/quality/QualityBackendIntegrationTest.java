@@ -398,6 +398,72 @@ class QualityBackendIntegrationTest {
     }
 
     @Test
+    void reviewsForTwoRoomsOfSameTypeInOneOrderAreAttributedToTheirOwnRooms() throws Exception {
+        UUID firstRoom = jdbc.queryForObject("SELECT id FROM rooms ORDER BY room_number LIMIT 1", UUID.class);
+        UUID secondRoom = jdbc.queryForObject(
+                "INSERT INTO rooms(room_type_id,room_number,floor,created_at) "
+                        + "SELECT room_type_id,?,floor,now() FROM rooms WHERE id=? RETURNING id",
+                UUID.class,
+                "QM-" + UUID.randomUUID().toString().substring(0, 12),
+                firstRoom);
+        PmsStay first = pmsStay(firstRoom);
+        PmsStay second = pmsStay(secondRoom);
+        UUID order = jdbc.queryForObject(
+                "INSERT INTO booking_orders(id,created_at,updated_at,order_code,booked_by,contact_name,contact_email,check_in_date,check_out_date,"
+                        + "status,access_token_hash,idempotency_key,request_hash,expires_at) "
+                        + "VALUES (gen_random_uuid(),now(),now(),?,?,'Mary Anne','group@example.test',current_date-3,current_date,'CONFIRMED',?,?,?,now()) RETURNING id",
+                UUID.class,
+                "ORD-QM-" + UUID.randomUUID(),
+                first.guest(),
+                UUID.randomUUID().toString(),
+                UUID.randomUUID().toString(),
+                UUID.randomUUID().toString());
+        jdbc.update("UPDATE bookings SET order_id=?,order_room_number=1 WHERE id=?", order, first.booking());
+        jdbc.update("UPDATE bookings SET order_id=?,order_room_number=2 WHERE id=?", order, second.booking());
+        UUID firstSource = submitPmsReview(first, 1, "Phòng thứ nhất bẩn");
+        UUID secondSource =
+                submitPmsReview(new PmsStay(first.guest(), second.booking(), secondRoom), 5, "Phòng thứ hai sạch");
+        assertThat(pmsReviews.syncBatch()).isEqualTo(2);
+        assertThat(jdbc.queryForObject(
+                        "SELECT room_id FROM qm_review WHERE id=?", UUID.class, importedReview(firstSource)))
+                .isEqualTo(firstRoom);
+        assertThat(jdbc.queryForObject(
+                        "SELECT room_id FROM qm_review WHERE id=?", UUID.class, importedReview(secondSource)))
+                .isEqualTo(secondRoom);
+        stub(aspects(CLEAN) + "," + aspects(CLEAN).replace("NEGATIVE", "POSITIVE"));
+        worker.runOnce();
+        worker.runOnce();
+        mvc.perform(get(API + "/rooms/scores").with(manager()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[?(@.roomId=='" + firstRoom + "')].complaints30Days")
+                        .value(org.hamcrest.Matchers.contains(1)))
+                .andExpect(jsonPath("$.data[?(@.roomId=='" + secondRoom + "')].complaints30Days")
+                        .value(org.hamcrest.Matchers.contains(0)));
+        assertThat(pmsReviews.syncBatch()).isZero();
+    }
+
+    @Test
+    void historicalSharedReviewKeepsItsBookingButDoesNotAffectPhysicalRoomScores() throws Exception {
+        PmsStay stay = pmsStay();
+        UUID source = submitPmsReview(stay, 1, "Phòng bẩn");
+        jdbc.update("UPDATE room_type_reviews SET legacy_room_type_review=true WHERE id=?", source);
+        assertThat(pmsReviews.syncBatch()).isOne();
+        UUID review = importedReview(source);
+        assertThat(jdbc.queryForObject("SELECT booking_id FROM qm_review WHERE id=?", UUID.class, review))
+                .isEqualTo(stay.booking());
+        assertThat(jdbc.queryForObject("SELECT room_id FROM qm_review WHERE id=?", UUID.class, review))
+                .isNull();
+        assertThat(jdbc.queryForObject("SELECT room_no FROM qm_review WHERE id=?", String.class, review))
+                .isNull();
+        stub(aspects(CLEAN));
+        worker.runOnce();
+        mvc.perform(get(API + "/rooms/scores").with(manager()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[?(@.roomId=='" + stay.room() + "')].complaints30Days")
+                        .value(org.hamcrest.Matchers.contains(0)));
+    }
+
+    @Test
     void pmsBackfillPreservesHistoryAndCorrectionsAndMasksGuestData() throws Exception {
         UUID source = submitPmsReview(pmsStay(), 5, "mary anne. Phòng bẩn. an@example.test, 0901234567");
         jdbc.update("UPDATE room_type_reviews SET created_at=now()-interval '45 days' WHERE id=?", source);
@@ -695,6 +761,10 @@ class QualityBackendIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT pos FROM mv_qm_aspect_daily WHERE aspect_code=?", Long.class, CLEAN))
                 .isEqualTo(1L);
 
+        // Make deliveries due explicitly; the database and worker clocks can differ slightly.
+        jdbc.update(
+                "UPDATE qm_notification_outbox SET next_attempt_at=? WHERE status='PENDING'",
+                Timestamp.from(Instant.now().minusSeconds(60)));
         notifications.dispatch();
         verify(mail, atLeastOnce()).send(any(SimpleMailMessage.class));
         assertThat(jdbc.queryForObject(

@@ -366,27 +366,25 @@ export function BookingOrderPage() {
                       <Card title="Đánh giá sau lưu trú" style={{ marginTop: 24 }}>
                         <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
                           {order.rooms
-                            .filter(
-                              (room, index, rooms) =>
-                                room.status === 'CHECKED_OUT' &&
-                                rooms.findIndex(
-                                  (candidate) =>
-                                    candidate.roomTypeId === room.roomTypeId &&
-                                    candidate.status === 'CHECKED_OUT',
-                                ) === index,
-                            )
+                            .filter((room) => room.status === 'CHECKED_OUT')
                             .map((room) => (
                               <Flex
-                                key={room.roomTypeId}
+                                key={room.bookingId}
                                 justify="space-between"
                                 align="center"
                                 wrap
                                 gap={12}
                               >
-                                <Typography.Text strong>{room.roomTypeName}</Typography.Text>
+                                <Typography.Text strong>
+                                  {room.roomNumber
+                                    ? `Phòng ${room.roomNumber} · ${room.roomTypeName}`
+                                    : `${room.roomTypeName} · ${room.bookingCode}`}
+                                </Typography.Text>
                                 <ReviewAction
                                   bookingId={room.bookingId}
                                   roomTypeName={room.roomTypeName}
+                                  roomNumber={room.roomNumber}
+                                  bookingCode={room.bookingCode}
                                 />
                               </Flex>
                             ))}

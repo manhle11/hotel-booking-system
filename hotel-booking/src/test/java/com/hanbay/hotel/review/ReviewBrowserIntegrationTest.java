@@ -8,7 +8,10 @@ import com.hanbay.hotel.authentication.service.impl.JwtService;
 import com.hanbay.hotel.booking.domain.*;
 import com.hanbay.hotel.booking.repository.*;
 import com.hanbay.hotel.booking.service.BookingAccessTokenService;
+import com.hanbay.hotel.room.domain.Room;
+import com.hanbay.hotel.room.domain.RoomStatus;
 import com.hanbay.hotel.room.domain.RoomType;
+import com.hanbay.hotel.room.repository.RoomRepository;
 import com.hanbay.hotel.room.repository.RoomTypeRepository;
 import com.hanbay.hotel.user.domain.User;
 import com.hanbay.hotel.user.repository.UserRepository;
@@ -31,8 +34,13 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {
-            "booking.expiration.cron=-", "app.cors.allowed-origins=http://127.0.0.1:5181", "debug=false",
-            "spring.jpa.show-sql=false", "logging.level.root=WARN", "logging.level.org.hibernate.SQL=WARN"
+            "booking.expiration.cron=-",
+            "quality.enabled=false",
+            "app.cors.allowed-origins=http://127.0.0.1:5181",
+            "debug=false",
+            "spring.jpa.show-sql=false",
+            "logging.level.root=WARN",
+            "logging.level.org.hibernate.SQL=WARN"
         })
 @Testcontainers(disabledWithoutDocker = true)
 @EnabledIfSystemProperty(named = "review.e2e", matches = "true")
@@ -60,6 +68,9 @@ class ReviewBrowserIntegrationTest {
 
     @Autowired
     RoomTypeRepository roomTypes;
+
+    @Autowired
+    RoomRepository rooms;
 
     @Autowired
     BookingOrderRepository orders;
@@ -120,6 +131,14 @@ class ReviewBrowserIntegrationTest {
                         "REVIEW_TEST_CUSTOMER_ID", customer.getId().toString(),
                         "REVIEW_TEST_CUSTOMER_TOKEN", jwt.generateAccessToken(customer),
                         "REVIEW_TEST_MANAGER_TOKEN", jwt.generateAccessToken(manager)));
+        command.environment()
+                .put(
+                        "REVIEW_TEST_UNREVIEWED_BOOKING",
+                        jdbc.queryForObject(
+                                        "SELECT id FROM bookings WHERE order_id=? AND order_room_number=1",
+                                        UUID.class,
+                                        owned.getId())
+                                .toString());
         Process process = command.start();
         try {
             if (!process.waitFor(120, TimeUnit.SECONDS)) throw new AssertionError("Browser test timed out");
@@ -149,18 +168,27 @@ class ReviewBrowserIntegrationTest {
                 .requestHash(tokens.hash("live-test"))
                 .expiresAt(now.minusSeconds(86400))
                 .build());
-        Booking booking = Booking.builder()
-                .bookingCode("LIVE-" + UUID.randomUUID())
-                .bookedBy(customer)
-                .roomType(type)
-                .checkInDate(today.minusDays(2))
-                .checkOutDate(today)
-                .status(BookingStatus.CHECKED_OUT)
-                .checkedInAt(now.minusSeconds(172800))
-                .checkedOutAt(now.minusSeconds(3600))
-                .build();
-        booking.assignOrder(order, 1);
-        bookings.saveAndFlush(booking);
+        for (int number = 1; number <= (customer == null ? 1 : 2); number++) {
+            Room room = rooms.saveAndFlush(Room.builder()
+                    .roomType(type)
+                    .roomNumber(UUID.randomUUID().toString().substring(0, 20))
+                    .status(RoomStatus.AVAILABLE)
+                    .floor(2)
+                    .build());
+            Booking booking = Booking.builder()
+                    .bookingCode("LIVE-" + UUID.randomUUID())
+                    .bookedBy(customer)
+                    .roomType(type)
+                    .assignedRoom(room)
+                    .checkInDate(today.minusDays(2))
+                    .checkOutDate(today)
+                    .status(BookingStatus.CHECKED_OUT)
+                    .checkedInAt(now.minusSeconds(172800))
+                    .checkedOutAt(now.minusSeconds(3600))
+                    .build();
+            booking.assignOrder(order, number);
+            bookings.saveAndFlush(booking);
+        }
         return order;
     }
 }

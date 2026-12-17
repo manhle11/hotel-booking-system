@@ -205,16 +205,17 @@ public class QualityReviewService {
     /** Used only by authenticated ingestion adapters and survey transaction, never called directly by controllers. */
     @Transactional
     public Review createInternal(CreateReview request, Source source) {
-        return createInternal(request, source, null);
+        return createInternal(request, source, null, false);
     }
 
     /** Called by the PMS review bridge to retain the original submission timestamp. */
     @Transactional
-    public Review createPmsReview(CreateReview request, Instant createdAt) {
-        return createInternal(request, Source.PMS_REVIEW, Objects.requireNonNull(createdAt));
+    public Review createPmsReview(CreateReview request, Instant createdAt, boolean legacyRoomTypeReview) {
+        return createInternal(request, Source.PMS_REVIEW, Objects.requireNonNull(createdAt), legacyRoomTypeReview);
     }
 
-    private Review createInternal(CreateReview request, Source source, Instant originalCreatedAt) {
+    private Review createInternal(
+            CreateReview request, Source source, Instant originalCreatedAt, boolean legacyRoomTypeReview) {
         if (request.rating() != null && (request.rating() < 1 || request.rating() > 5))
             throw QualityException.invalid("Số sao phải từ 1 đến 5");
         if (request.text() != null && request.text().length() > 16000)
@@ -238,7 +239,7 @@ public class QualityReviewService {
             if (bookings.isEmpty()) throw QualityException.invalid("Booking không tồn tại");
             UUID assigned = (UUID) bookings.get(0).get("assigned_room_id");
             if (room != null && !room.equals(assigned)) throw QualityException.invalid("Phòng không khớp booking");
-            room = assigned;
+            room = legacyRoomTypeReview ? null : assigned;
         }
         if (room == null && request.roomNo() != null && !request.roomNo().isBlank()) {
             if (request.bookingId() != null) throw QualityException.invalid("Booking chưa có phòng được giao");

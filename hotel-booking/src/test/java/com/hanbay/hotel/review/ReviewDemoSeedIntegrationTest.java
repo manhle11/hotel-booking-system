@@ -193,6 +193,11 @@ class ReviewDemoSeedIntegrationTest {
     }
 
     private void assertDemoCounts() throws SQLException {
+        assertThat(count("SELECT count(*) FROM rooms WHERE room_number LIKE 'RV-DEMO-%'"))
+                .isEqualTo(3);
+        assertThat(count("SELECT count(*) FROM bookings WHERE booking_code LIKE 'RV-DEMO-%' "
+                        + "AND status='CHECKED_OUT' AND assigned_room_id IS NULL"))
+                .isZero();
         assertThat(count("SELECT count(*) FROM bookings WHERE booking_code LIKE 'RV-DEMO-%'"))
                 .isEqualTo(21);
         assertThat(count("SELECT count(*) FROM booking_orders WHERE order_code LIKE 'RV-ORDER-%'"))

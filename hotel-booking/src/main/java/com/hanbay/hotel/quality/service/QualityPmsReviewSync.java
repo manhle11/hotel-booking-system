@@ -23,7 +23,7 @@ public class QualityPmsReviewSync {
     public int syncBatch() {
         var pending = jdbc.query(
                 """
-                SELECT r.id,r.booking_id,r.reviewer_name,r.rating,r.comment,r.created_at,
+                SELECT r.id,r.booking_id,r.reviewer_name,r.rating,r.comment,r.created_at,r.legacy_room_type_review,
                     COALESCE((b.checked_out_at AT TIME ZONE ?)::date,b.check_out_date) AS stay_date
                 FROM room_type_reviews r JOIN bookings b ON b.id=r.booking_id
                 WHERE r.deleted_at IS NULL AND NOT EXISTS (
@@ -46,12 +46,14 @@ public class QualityPmsReviewSync {
                                     rs.getString("comment"),
                                     rs.getString("reviewer_name"),
                                     created.atZone(clock.getZone()).toLocalDate()),
-                            created);
+                            created,
+                            rs.getBoolean("legacy_room_type_review"));
                 },
                 clock.getZone().getId());
-        for (var review : pending) reviews.createPmsReview(review.request(), review.createdAt());
+        for (var review : pending)
+            reviews.createPmsReview(review.request(), review.createdAt(), review.legacyRoomTypeReview());
         return pending.size();
     }
 
-    private record PendingReview(CreateReview request, Instant createdAt) {}
+    private record PendingReview(CreateReview request, Instant createdAt, boolean legacyRoomTypeReview) {}
 }
