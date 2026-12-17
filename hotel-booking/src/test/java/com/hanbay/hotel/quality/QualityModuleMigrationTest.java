@@ -30,6 +30,8 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @Testcontainers(disabledWithoutDocker = true)
 class QualityModuleMigrationTest {
     private static final String BASE_VERSION = "202611241000";
+    // Bound historical upgrade checks to this Quality release, independently of later PMS migrations.
+    private static final String QUALITY_SCHEMA_VERSION = "202612111800";
     private static final String CLEANLINESS = "ROOMS#CLEANLINESS";
     private static final String MODEL = "visobert-absa-hotel@91153b139fdd48e90a097c8b083d9e64a6a25a3d";
 
@@ -141,7 +143,7 @@ class QualityModuleMigrationTest {
                 "payment_transactions");
         var before = snapshots(old, tables);
         var checksums = old.queryForList("SELECT version, checksum FROM flyway_schema_history ORDER BY installed_rank");
-        var migration = flyway(url, null);
+        var migration = flyway(url, QUALITY_SCHEMA_VERSION);
         assertThat(migration.migrate().migrationsExecuted).isEqualTo(9);
         assertThat(snapshots(old, tables)).isEqualTo(before);
         assertThat(old.queryForList(
@@ -173,7 +175,8 @@ class QualityModuleMigrationTest {
                 """,
                 UUID.class);
 
-        assertThat(flyway(url, null).migrate().migrationsExecuted).isOne();
+        assertThat(flyway(url, QUALITY_SCHEMA_VERSION).migrate().migrationsExecuted)
+                .isOne();
         assertThat(old.queryForMap(
                         """
                         SELECT previous.code AS source,target.code AS destination,e.payload->>'previousDepartment' AS name

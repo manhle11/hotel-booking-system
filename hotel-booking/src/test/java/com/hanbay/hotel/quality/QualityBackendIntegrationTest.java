@@ -761,6 +761,10 @@ class QualityBackendIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT pos FROM mv_qm_aspect_daily WHERE aspect_code=?", Long.class, CLEAN))
                 .isEqualTo(1L);
 
+        // Make deliveries due explicitly; the database and worker clocks can differ slightly.
+        jdbc.update(
+                "UPDATE qm_notification_outbox SET next_attempt_at=? WHERE status='PENDING'",
+                Timestamp.from(Instant.now().minusSeconds(60)));
         notifications.dispatch();
         verify(mail, atLeastOnce()).send(any(SimpleMailMessage.class));
         assertThat(jdbc.queryForObject(
