@@ -45,6 +45,13 @@ BEGIN
             RAISE EXCEPTION 'Room demo reset blocked: quality reviews, tickets or surveys exist; preserve quality data before replacing the catalog';
         END IF;
         quality_tables := 'qm_survey_token, qm_ticket_event, qm_ticket, qm_review_aspect, qm_review, ';
+        IF to_regclass('public.qm_ticket_review') IS NOT NULL THEN
+            LOCK TABLE qm_ticket_review IN ACCESS EXCLUSIVE MODE;
+            IF EXISTS (SELECT 1 FROM qm_ticket_review) THEN
+                RAISE EXCEPTION 'Room demo reset blocked: quality reviews, tickets or surveys exist; preserve quality data before replacing the catalog';
+            END IF;
+            quality_tables := 'qm_ticket_review, ' || quality_tables;
+        END IF;
         IF to_regclass('public.qm_survey_invitation') IS NOT NULL THEN
             -- Checkout writes the queue while holding a booking lock.
             LOCK TABLE bookings, qm_survey_invitation IN ACCESS EXCLUSIVE MODE;

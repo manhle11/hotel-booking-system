@@ -4,6 +4,7 @@ import static com.hanbay.hotel.quality.domain.QualityModels.*;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -48,7 +49,10 @@ public final class QualityRequests {
             UUID departmentId,
             UUID assigneeId,
             @NotNull Severity severity,
-            @Min(1) @Max(720) Integer slaHours) {
+            @Min(1) @Max(720) Integer slaHours,
+            Instant slaDueAt,
+            @Size(max = 200) String contactNote,
+            @Size(max = 50) List<@NotNull UUID> reviewIds) {
         @Override
         public String toString() {
             return "CreateTicket[severity=" + severity + "]";
@@ -63,7 +67,11 @@ public final class QualityRequests {
             UUID routeDepartmentId,
             @Size(max = 4000) String rootCause,
             @Size(max = 4000) String actionTaken,
-            @Size(max = 4000) String guestReply) {
+            @Size(max = 4000) String guestReply,
+            @Size(max = 200) String title,
+            Instant slaDueAt,
+            @Size(max = 200) String contactNote,
+            @Size(max = 4000) String verificationNote) {
         @Override
         public String toString() {
             return "PatchTicket[status=" + status + "]";

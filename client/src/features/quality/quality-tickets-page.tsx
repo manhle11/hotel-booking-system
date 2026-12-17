@@ -1,5 +1,5 @@
 import { useQueries, useQuery } from '@tanstack/react-query';
-import { Empty, Pagination, Segmented, Select, Skeleton, Tag } from 'antd';
+import { Button, Empty, Pagination, Segmented, Select, Skeleton, Tag } from 'antd';
 import { useEffect, useState } from 'react';
 import { Link, useOutletContext } from 'react-router-dom';
 
@@ -18,8 +18,9 @@ import {
 import { QualityPeriodControl } from './quality-period';
 import { qualitySearch, useQualitySearch } from './quality-search';
 import { QualityLoadError } from './quality-shell';
+import { CreateQualityTicketDialog } from './quality-ticket-create';
 
-const statuses = Object.keys(ticketStatuses) as TicketStatus[];
+const statuses: TicketStatus[] = ['OPEN', 'IN_PROGRESS', 'RESOLVED'];
 const pageSize = 12;
 
 function ticketPath(id: string) {
@@ -57,16 +58,19 @@ export function TicketSla({ ticket }: { ticket: Ticket }) {
       className={urgent ? 'qm-negative' : 'qm-neutral'}
       title={`Hạn xử lý ${formatHotelDateTime(ticket.slaDueAt)}`}
     >
-      {remaining <= 0 ? 'Quá SLA' : 'Còn'} {duration}
+      {remaining <= 0 ? 'Quá hạn' : 'Còn'} {duration}
     </Tag>
   );
 }
 
 export function QualityTicketsPage() {
+  const [creating, setCreating] = useState(false);
   const scope = useOutletContext<QualityScope>();
   const { params, period, update } = useQualitySearch();
   const board = params.get('view') !== 'table';
-  const rawStatus = params.get('status') as TicketStatus | null;
+  const rawStatus = (
+    params.get('status') === 'CLOSED' ? 'RESOLVED' : params.get('status')
+  ) as TicketStatus | null;
   const status = rawStatus && statuses.includes(rawStatus) ? rawStatus : undefined;
   const rawDepartment = params.get('department') ?? '';
   const department = /^[a-f\d-]{36}$/i.test(rawDepartment) ? rawDepartment : undefined;
@@ -105,8 +109,13 @@ export function QualityTicketsPage() {
       <header className="qm-page-header">
         <div>
           <h1>Ticket chất lượng</h1>
-          <p>Theo dõi sự cố và hạn xử lý.</p>
+          <p>Quản lý theo dõi vấn đề, liên hệ bộ phận và xác nhận kết quả xử lý.</p>
         </div>
+        {scope?.role !== 'QM_STAFF' && (
+          <Button type="primary" onClick={() => setCreating(true)}>
+            Tạo ticket
+          </Button>
+        )}
       </header>
       <QualityPeriodControl period={period} onChange={(next) => onFilter({ ...next })} />
       <div className="qm-operation-toolbar">
@@ -178,6 +187,7 @@ export function QualityTicketsPage() {
                             <TicketSeverity severity={ticket.severity} />
                           </div>
                           <Link to={href(ticket.id)}>{ticket.title}</Link>
+                          {ticket.dismissalReason && <Tag>Đóng do nhãn sai</Tag>}
                           <small>{names.get(ticket.departmentId) ?? 'Bộ phận'}</small>
                           <TicketSla ticket={ticket} />
                         </li>
@@ -197,7 +207,7 @@ export function QualityTicketsPage() {
                             <th scope="col">Bộ phận</th>
                             <th scope="col">Mức độ</th>
                             <th scope="col">Trạng thái</th>
-                            <th scope="col">SLA</th>
+                            <th scope="col">Hạn xử lý</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -212,7 +222,11 @@ export function QualityTicketsPage() {
                               <td>
                                 <TicketSeverity severity={ticket.severity} />
                               </td>
-                              <td>{ticketStatuses[ticket.status]}</td>
+                              <td>
+                                {ticket.dismissalReason
+                                  ? 'Đóng do nhãn sai'
+                                  : ticketStatuses[ticket.status]}
+                              </td>
                               <td>
                                 <TicketSla ticket={ticket} />
                               </td>
@@ -242,6 +256,7 @@ export function QualityTicketsPage() {
           );
         })}
       </div>
+      {creating && <CreateQualityTicketDialog period={period} close={() => setCreating(false)} />}
     </>
   );
 }

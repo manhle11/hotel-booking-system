@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
-import { Empty, Select, Skeleton, Tag } from 'antd';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Button, Empty, Select, Skeleton, Tag } from 'antd';
+import { useState } from 'react';
+import { Link, useNavigate, useOutletContext, useParams } from 'react-router-dom';
 
 import { ROUTE_PATHS } from '../../routes/routePaths';
 import { formatHotelDateTime } from '../../utils/hotel-time';
@@ -12,15 +13,19 @@ import {
   sources,
   type AspectDetail,
   type Period,
+  type QualityScope,
 } from './quality-data';
 import { TrendChart } from './quality-overview-page';
 import { QualityPeriodControl } from './quality-period';
 import { qualitySearch, useQualitySearch } from './quality-search';
 import { QualityLoadError } from './quality-shell';
+import { CreateQualityTicketDialog } from './quality-ticket-create';
 
 const number = new Intl.NumberFormat('vi-VN');
 
 export function QualityAspectPage() {
+  const scope = useOutletContext<QualityScope>();
+  const [creating, setCreating] = useState(false);
   const { code } = useParams();
   const { period, update } = useQualitySearch();
   const navigate = useNavigate();
@@ -40,6 +45,11 @@ export function QualityAspectPage() {
           <h1>{detail.data?.aspect.label ?? 'Chi tiết khía cạnh'}</h1>
           <p>Phân bố cảm xúc, phản hồi và điểm quanh thời điểm xử lý ticket.</p>
         </div>
+        {detail.data && scope?.role !== 'QM_STAFF' && (
+          <Button type="primary" onClick={() => setCreating(true)}>
+            Tạo ticket cho khía cạnh
+          </Button>
+        )}
       </header>
       <QualityPeriodControl period={period} onChange={(next) => update({ ...next })} />
       <div className="qm-operation-toolbar">
@@ -69,6 +79,13 @@ export function QualityAspectPage() {
         />
       )}
       {detail.data && !detail.isError && <AspectContent detail={detail.data} period={period} />}
+      {creating && (
+        <CreateQualityTicketDialog
+          period={period}
+          aspectCode={code}
+          close={() => setCreating(false)}
+        />
+      )}
     </>
   );
 }

@@ -181,7 +181,7 @@ class QualityBackendIntegrationTest {
         ABSA.resetAll();
         jdbc.update("DELETE FROM room_type_reviews");
         jdbc.execute(
-                "TRUNCATE qm_survey_invitation,qm_notification_outbox,qm_ticket_event,qm_ticket,qm_survey_token,qm_review_aspect,qm_review,qm_membership");
+                "TRUNCATE qm_ticket_review, qm_survey_invitation,qm_notification_outbox,qm_ticket_event,qm_ticket,qm_survey_token,qm_review_aspect,qm_review,qm_membership");
         jdbc.update("UPDATE qm_notification_preferences SET email_enabled=true");
         jdbc.update("UPDATE qm_alert_rule SET enabled=false,params='{}' WHERE code IN ('FREQUENCY','SCORE_DROP')");
         jdbc.update("DELETE FROM qm_alert_rule WHERE code='TEST_FREQ'");
@@ -834,7 +834,7 @@ class QualityBackendIntegrationTest {
     }
 
     @Test
-    void assignedStaffCanCommentAndResolveButCannotReassignOrClose() throws Exception {
+    void managersHandleTicketsWhileAssignedStaffOnlyRead() throws Exception {
         UUID id = uuid(mvc.perform(json(
                         post(API + "/tickets").with(manager()),
                         Map.of(
@@ -852,86 +852,169 @@ class QualityBackendIntegrationTest {
                 .andReturn()
                 .getResponse()
                 .getContentAsByteArray());
-        mvc.perform(get(API + "/tickets").with(user(staff.toString()).roles("HOUSEKEEPER")))
+        String url = API + "/tickets/" + id;
+        mvc.perform(get(url).with(user(staff.toString()).roles("HOUSEKEEPER")))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.totalElements").value(1));
-        mvc.perform(get(API + "/tickets/" + id + "/assignees").with(manager()))
+                .andExpect(jsonPath("$.data.allowedStatuses").isEmpty())
+                .andExpect(jsonPath("$.data.staffNames." + staff).isString());
+        mvc.perform(get(url).with(user(unrelated.toString()).roles("RECEPTIONIST")))
+                .andExpect(status().isNotFound());
+        mvc.perform(get(url + "/assignees").with(manager()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.length()").value(2));
-        mvc.perform(get(API + "/tickets/" + id + "/assignees")
-                        .with(user(staff.toString()).roles("HOUSEKEEPER")))
-                .andExpect(status().isForbidden());
-        mvc.perform(get(API + "/tickets/" + id).with(user(staff.toString()).roles("HOUSEKEEPER")))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.allowedStatuses[0]").value("IN_PROGRESS"))
-                .andExpect(jsonPath("$.data.staffNames." + staff).isString());
-        String today = LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh")).toString();
-        mvc.perform(get(API + "/tickets")
-                        .with(manager())
-                        .param("status", "OPEN")
-                        .param("department", housekeeping.toString())
-                        .param("from", today)
-                        .param("to", today))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.totalElements").value(1));
-        mvc.perform(get(API + "/tickets")
-                        .with(manager())
-                        .param("status", "CLOSED")
-                        .param("department", housekeeping.toString())
-                        .param("from", today)
-                        .param("to", today))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.totalElements").value(0));
-        mvc.perform(get(API + "/tickets/" + id).with(user(unrelated.toString()).roles("RECEPTIONIST")))
-                .andExpect(status().isNotFound());
         mvc.perform(json(
-                        patch(API + "/tickets/" + id)
-                                .with(user(staff.toString()).roles("HOUSEKEEPER")),
-                        Map.of("version", 0, "clearAssignee", true)))
-                .andExpect(status().isForbidden());
-        mvc.perform(json(
-                        patch(API + "/tickets/" + id)
-                                .with(user(staff.toString()).roles("HOUSEKEEPER")),
+                        patch(url).with(user(staff.toString()).roles("HOUSEKEEPER")),
                         Map.of("version", 0, "status", "IN_PROGRESS")))
+                .andExpect(status().isForbidden());
+        mvc.perform(json(
+                        post(url + "/comments").with(user(staff.toString()).roles("HOUSEKEEPER")),
+                        Map.of("text", "Đã kiểm tra")))
+                .andExpect(status().isForbidden());
+        mvc.perform(json(patch(url).with(manager()), Map.of("version", 0, "status", "RESOLVED")))
+                .andExpect(status().isBadRequest());
+        mvc.perform(json(patch(url).with(manager()), Map.of("version", 0, "status", "IN_PROGRESS")))
                 .andExpect(status().isOk());
-        mvc.perform(json(patch(API + "/tickets/" + id).with(manager()), Map.of("version", 0, "status", "RESOLVED")))
+        mvc.perform(json(patch(url).with(manager()), Map.of("version", 0, "status", "RESOLVED")))
                 .andExpect(status().isConflict());
-        mvc.perform(json(patch(API + "/tickets/" + id).with(manager()), Map.of("version", 1, "status", "RESOLVED")))
+        mvc.perform(json(patch(url).with(manager()), Map.of("version", 1, "status", "RESOLVED")))
                 .andExpect(status().isBadRequest());
         mvc.perform(json(
-                        post(API + "/tickets/" + id + "/comments")
-                                .with(user(staff.toString()).roles("HOUSEKEEPER")),
-                        Map.of("text", "Đã kiểm tra. an@example.test")))
-                .andExpect(status().isOk())
-                .andExpect(content()
-                        .string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("an@example.test"))));
-        mvc.perform(json(
-                        patch(API + "/tickets/" + id)
-                                .with(user(staff.toString()).roles("HOUSEKEEPER")),
+                        patch(url).with(manager()),
                         Map.of("version", 1, "status", "RESOLVED", "actionTaken", "Vệ sinh lại")))
+                .andExpect(status().isBadRequest());
+        mvc.perform(json(
+                        patch(url).with(manager()),
+                        Map.of(
+                                "version",
+                                1,
+                                "status",
+                                "RESOLVED",
+                                "actionTaken",
+                                "Vệ sinh lại",
+                                "verificationNote",
+                                "Đã kiểm tra thực tế, phòng sạch")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("RESOLVED"))
                 .andExpect(jsonPath("$.data.rootCause").isEmpty());
-        mvc.perform(json(
-                        patch(API + "/tickets/" + id)
-                                .with(user(staff.toString()).roles("HOUSEKEEPER")),
-                        Map.of("version", 2, "status", "CLOSED")))
+        mvc.perform(json(patch(url).with(manager()), Map.of("version", 2, "status", "CLOSED")))
                 .andExpect(status().isBadRequest());
-        mvc.perform(json(patch(API + "/tickets/" + id).with(manager()), Map.of("version", 2, "status", "CLOSED")))
+        mvc.perform(json(post(url + "/comments").with(manager()), Map.of("text", "Đã kiểm tra. an@example.test")))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.status").value("CLOSED"));
-        mvc.perform(get(API + "/tickets/" + id).with(manager()))
+                .andExpect(content()
+                        .string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("an@example.test"))));
+        mvc.perform(json(patch(url).with(manager()), Map.of("version", 2, "assigneeId", head)))
+                .andExpect(status().isOk());
+        mvc.perform(get(url).with(manager()))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.events.length()").value(5));
-        mvc.perform(json(patch(API + "/tickets/" + id).with(manager()), Map.of("version", 3, "assigneeId", head)))
+                .andExpect(jsonPath("$.data.events[4].type").value("ASSIGNED"))
+                .andExpect(jsonPath("$.data.events[4].payload.previousAssignee").value(staff.toString()));
+    }
+
+    @Test
+    void groupsReviewsAndRecordsOfflineHandlingWithoutChangingGuestFeedback() throws Exception {
+        stub(aspects(CLEAN));
+        UUID first = createReview(5, "Nhà tắm còn bụi.");
+        worker.runOnce();
+        UUID second = createReview(5, "Sàn phòng tắm bẩn.");
+        worker.runOnce();
+        aggregation.refresh();
+        var labels = jdbc.queryForList("SELECT id,sentiment,corrected_sentiment FROM qm_review_aspect ORDER BY id");
+        var scores = jdbc.queryForList("SELECT * FROM mv_qm_aspect_daily ORDER BY day,aspect_code");
+        String due = Instant.now().plusSeconds(3 * 86400).toString();
+        var request = Map.of(
+                "title",
+                "Kiểm tra vệ sinh nhà tắm tầng 3",
+                "aspectCode",
+                CLEAN,
+                "severity",
+                "HIGH",
+                "contactNote",
+                "Trưởng ca buồng phòng tầng 3",
+                "slaDueAt",
+                due,
+                "reviewIds",
+                List.of(first, second, first));
+        mvc.perform(json(post(API + "/tickets").with(user(unrelated.toString()).roles("RECEPTIONIST")), request))
+                .andExpect(status().isNotFound());
+        mvc.perform(json(
+                        post(API + "/tickets").with(manager()),
+                        Map.of(
+                                "title",
+                                "Kiểm tra",
+                                "aspectCode",
+                                SERVICE,
+                                "severity",
+                                "HIGH",
+                                "reviewIds",
+                                List.of(first))))
+                .andExpect(status().isBadRequest());
+        mvc.perform(json(
+                        post(API + "/tickets").with(manager()),
+                        Map.of(
+                                "title",
+                                "Kiểm tra",
+                                "severity",
+                                "HIGH",
+                                "slaDueAt",
+                                Instant.now().minusSeconds(3600).toString())))
+                .andExpect(status().isBadRequest());
+        UUID ticket = uuid(mvc.perform(json(post(API + "/tickets").with(manager()), request))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.assigneeId").value(head.toString()));
-        mvc.perform(get(API + "/tickets/" + id).with(manager()))
+                .andExpect(jsonPath("$.data.departmentId").value(housekeeping.toString()))
+                .andExpect(jsonPath("$.data.contactNote").value("Trưởng ca buồng phòng tầng 3"))
+                .andReturn()
+                .getResponse()
+                .getContentAsByteArray());
+        String url = API + "/tickets/" + ticket;
+        mvc.perform(get(url).with(manager()))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.events[5].type").value("ASSIGNED"))
-                .andExpect(jsonPath("$.data.events[5].payload.previousAssignee").value(staff.toString()))
-                .andExpect(jsonPath("$.data.staffNames." + staff).isString())
-                .andExpect(jsonPath("$.data.staffNames." + head).isString());
+                .andExpect(jsonPath("$.data.relatedReviews.length()").value(2));
+        mvc.perform(get(API + "/reviews/" + first).with(manager()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.tickets.length()").value(2));
+        mvc.perform(json(
+                        patch(url).with(manager()),
+                        Map.of(
+                                "version",
+                                0,
+                                "status",
+                                "IN_PROGRESS",
+                                "title",
+                                "Vệ sinh lại nhà tắm tầng 3",
+                                "contactNote",
+                                "Trưởng ca buồng phòng")))
+                .andExpect(status().isOk());
+        mvc.perform(json(
+                        patch(url).with(manager()),
+                        Map.of(
+                                "version",
+                                1,
+                                "status",
+                                "RESOLVED",
+                                "actionTaken",
+                                "Vệ sinh lại và bổ sung kiểm tra trước bàn giao",
+                                "verificationNote",
+                                "Đã kiểm tra thực tế các nhà tắm, đạt yêu cầu")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.resolvedAt").isNotEmpty());
+        aggregation.refresh();
+        assertThat(jdbc.queryForList("SELECT id,sentiment,corrected_sentiment FROM qm_review_aspect ORDER BY id"))
+                .isEqualTo(labels);
+        assertThat(jdbc.queryForList("SELECT * FROM mv_qm_aspect_daily ORDER BY day,aspect_code"))
+                .isEqualTo(scores);
+        mvc.perform(get(API + "/tickets").with(manager()).param("status", "RESOLVED"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(1));
+        mvc.perform(json(patch(url).with(manager()), Map.of("version", 2, "status", "IN_PROGRESS")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.verificationNote").isEmpty())
+                .andExpect(jsonPath("$.data.resolvedAt").isEmpty());
+        mvc.perform(json(patch(url).with(manager()), Map.of("version", 3, "status", "RESOLVED")))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get(url).with(manager()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.events[2].payload.verificationNote")
+                        .value("Đã kiểm tra thực tế các nhà tắm, đạt yêu cầu"));
     }
 
     @Test

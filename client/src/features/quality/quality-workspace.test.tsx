@@ -20,7 +20,8 @@ import { QualityRoomCategoriesPage } from './quality-room-categories-page';
 import { QualityRoomsPage } from './quality-rooms-page';
 import { readQualityPeriod } from './quality-search';
 import { QualityTicketDetailPage } from './quality-ticket-detail-page';
-import { TicketSla } from './quality-tickets-page';
+import { CreateQualityTicketDialog } from './quality-ticket-create';
+import { QualityTicketsPage, TicketSla } from './quality-tickets-page';
 
 const range = { from: '2026-01-01', to: '2026-01-31' };
 const id = '10000000-0000-4000-8000-000000000001';
@@ -81,19 +82,30 @@ function CurrentLocation() {
   return <output aria-label="Bộ lọc URL">{search}</output>;
 }
 
-function show(path: string) {
+function show(path: string, currentScope = scope) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
         <CurrentLocation />
         <Routes>
-          <Route element={<Outlet context={scope} />}>
+          <Route element={<Outlet context={currentScope} />}>
             <Route path="/quality" element={<QualityOverviewPage />} />
             <Route path="/quality/reviews" element={<QualityReviewsPage />} />
             <Route path="/quality/rooms" element={<QualityRoomsPage />} />
             <Route path="/quality/room-categories" element={<QualityRoomCategoriesPage />} />
             <Route path="/quality/tickets/:id" element={<QualityTicketDetailPage />} />
+            <Route path="/quality/tickets" element={<QualityTicketsPage />} />
+            <Route
+              path="/quality/create-ticket"
+              element={
+                <CreateQualityTicketDialog
+                  period={range}
+                  aspectCode={roomAspect.code}
+                  close={() => {}}
+                />
+              }
+            />
           </Route>
         </Routes>
       </MemoryRouter>
@@ -155,7 +167,7 @@ describe('quality workspace', () => {
     rerender(
       <TicketSla ticket={{ ...ticket, slaDueAt: new Date(Date.now() - 60_000).toISOString() }} />,
     );
-    expect(screen.getByText(/Quá SLA/)).toHaveClass('qm-negative');
+    expect(screen.getByText(/Quá hạn/)).toHaveClass('qm-negative');
     rerender(<TicketSla ticket={{ ...ticket, status: 'RESOLVED' }} />);
     expect(screen.getByText('Đã xử lý')).toBeVisible();
   });
@@ -191,6 +203,132 @@ describe('quality workspace', () => {
         rootCause: 'Sàn còn bụi',
       }),
     );
+  });
+
+  it('requires the manager to verify the result before completing a ticket', async () => {
+    const detail = {
+      ...ticketDetail,
+      ticket: { ...ticketDetail.ticket, status: 'IN_PROGRESS' as const },
+      allowedStatuses: ['RESOLVED' as const],
+    };
+    vi.spyOn(qualityOperations, 'ticket').mockResolvedValue(detail);
+    vi.spyOn(qualityOperations, 'assignees').mockResolvedValue([]);
+    const patch = vi.spyOn(qualityOperations, 'patchTicket').mockResolvedValue(detail.ticket);
+    show(`/quality/tickets/${id}`);
+    const status = await screen.findByRole('combobox', { name: 'Trạng thái xử lý' });
+    fireEvent.mouseDown(status);
+    fireEvent.click(
+      await screen.findByText('Đã xử lý', { selector: '.ant-select-item-option-content' }),
+    );
+    fireEvent.change(screen.getByLabelText('Kết quả xử lý'), {
+      target: { value: 'Đã vệ sinh nhà tắm' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu xử lý' }));
+    expect(
+      await screen.findByText('Ghi cách kiểm tra và kết quả xác nhận trước khi hoàn tất ticket.'),
+    ).toBeInTheDocument();
+    expect(patch).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('Xác nhận kết quả kiểm tra'), {
+      target: { value: 'Đã kiểm tra thực tế, đạt yêu cầu' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu xử lý' }));
+    await waitFor(() =>
+      expect(patch).toHaveBeenCalledWith(
+        id,
+        expect.objectContaining({
+          status: 'RESOLVED',
+          verificationNote: 'Đã kiểm tra thực tế, đạt yêu cầu',
+        }),
+      ),
+    );
+    expect(screen.getByText(/không xóa đánh giá cũ và không tự tăng điểm/)).toBeVisible();
+  });
+
+  it('shows staff the result without requiring them to update the workflow', async () => {
+    vi.spyOn(qualityOperations, 'ticket').mockResolvedValue(ticketDetail);
+    const assignees = vi.spyOn(qualityOperations, 'assignees');
+    show(`/quality/tickets/${id}`, { ...scope, role: 'QM_STAFF', departmentId });
+    expect(
+      await screen.findByText('Quản lý cập nhật tiến độ sau khi trao đổi với bộ phận phụ trách.'),
+    ).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Lưu xử lý' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Gửi bình luận' })).not.toBeInTheDocument();
+    expect(assignees).not.toHaveBeenCalled();
+  });
+
+  it('groups selected complaints across pages in one concrete ticket', async () => {
+    vi.spyOn(qualityApi, 'catalog').mockResolvedValue([
+      { ...roomAspect, active: true, critical: true },
+    ]);
+    vi.spyOn(qualityApi, 'departments').mockResolvedValue([
+      { id: departmentId, code: 'HOUSEKEEPING', name: 'Buồng phòng', active: true },
+    ]);
+    vi.spyOn(qualityApi, 'inbox').mockImplementation(async ({ page }) => ({
+      content: [
+        {
+          review: page ? { ...review, id: departmentId, text: 'Nhà tắm chưa sạch.' } : review,
+          aspects: [roomAspect],
+          ticketStatuses: [],
+        },
+      ],
+      totalElements: 16,
+      totalPages: 2,
+      size: 15,
+      page,
+      first: page === 0,
+      last: page === 1,
+    }));
+    vi.spyOn(qualityOperations, 'ticket').mockResolvedValue(ticketDetail);
+    vi.spyOn(qualityOperations, 'assignees').mockResolvedValue([]);
+    const create = vi.spyOn(qualityApi, 'createTicket').mockResolvedValue(ticketDetail.ticket);
+    show('/quality/create-ticket');
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('Vấn đề cần xử lý'), {
+      target: { value: 'Nhà tắm tầng 3 chưa sạch' },
+    });
+    fireEvent.change(within(dialog).getByLabelText('Đầu mối liên hệ (tùy chọn)'), {
+      target: { value: 'Trưởng ca buồng phòng' },
+    });
+    fireEvent.click(await within(dialog).findByRole('checkbox', { name: /Phòng còn bụi/ }));
+    fireEvent.click(within(dialog).getByTitle('Next Page'));
+    fireEvent.click(await within(dialog).findByRole('checkbox', { name: /Nhà tắm chưa sạch/ }));
+    await waitFor(() => expect(within(dialog).getByText(/Đã chọn 2\/50/)).toBeInTheDocument());
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Tạo ticket' }));
+    await waitFor(() =>
+      expect(create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: 'Nhà tắm tầng 3 chưa sạch',
+          aspectCode: roomAspect.code,
+          departmentId,
+          reviewIds: [id, departmentId],
+          contactNote: 'Trưởng ca buồng phòng',
+          slaDueAt: expect.any(String),
+        }),
+      ),
+    );
+    expect(await screen.findByRole('heading', { name: 'Xử lý ticket' })).toBeVisible();
+  });
+
+  it('uses three board columns and requests completed tickets together', async () => {
+    const tickets = vi.spyOn(qualityOperations, 'tickets').mockResolvedValue({
+      content: [],
+      totalElements: 0,
+      totalPages: 0,
+      page: 0,
+      size: 12,
+      first: true,
+      last: true,
+    });
+    show('/quality/tickets');
+    expect(await screen.findByRole('heading', { name: 'Mới 0' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Đang xử lý 0' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Đã xử lý 0' })).toBeVisible();
+    expect(tickets).toHaveBeenCalledTimes(3);
+    expect(tickets.mock.calls.map(([filter]) => filter.status)).toEqual([
+      'OPEN',
+      'IN_PROGRESS',
+      'RESOLVED',
+    ]);
   });
 
   it('shows a handling checklist and confirms label errors without inventing a result', async () => {
@@ -514,7 +652,7 @@ describe('quality workspace', () => {
     expect((await screen.findByText(/Cần xác nhận/)).closest('.ant-tag')).toHaveClass(
       'qm-uncertain',
     );
-    expect(screen.getByText('Đang mở')).toBeVisible();
+    expect(screen.getByText('Mới')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: /Xem review/ }));
     expect(await screen.findByText('BK-001')).toBeVisible();
     expect(screen.getByText('Độ tin cậy 62%')).toBeVisible();

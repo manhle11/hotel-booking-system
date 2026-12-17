@@ -47,11 +47,14 @@ public class QualityRepository {
 
     public static String reviewScope() {
         return """
-                (:global OR (:staff AND EXISTS (SELECT 1 FROM qm_ticket st WHERE st.review_id=r.id
+                (:global OR (:staff AND EXISTS (SELECT 1 FROM qm_ticket st WHERE (st.review_id=r.id
+                    OR EXISTS (SELECT 1 FROM qm_ticket_review sr WHERE sr.ticket_id=st.id AND sr.review_id=r.id))
                     AND st.assignee_id=:user AND st.department_id=:dept))
                  OR (NOT :staff AND (EXISTS (SELECT 1 FROM qm_review_aspect sa JOIN qm_aspect_catalog sc
                     ON sc.code=sa.aspect_code WHERE sa.review_id=r.id AND sc.department_id=:dept)
-                    OR EXISTS(SELECT 1 FROM qm_ticket dt WHERE dt.review_id=r.id AND dt.department_id=:dept))))
+                    OR EXISTS(SELECT 1 FROM qm_ticket dt WHERE (dt.review_id=r.id
+                        OR EXISTS (SELECT 1 FROM qm_ticket_review dr WHERE dr.ticket_id=dt.id AND dr.review_id=r.id))
+                        AND dt.department_id=:dept))))
                 """;
     }
 
@@ -103,7 +106,9 @@ public class QualityRepository {
 
     public List<ReviewTicketStatus> ticketStatuses(List<UUID> ids, Scope scope) {
         return jdbc.query(
-                "SELECT DISTINCT t.review_id,t.status FROM qm_ticket t WHERE t.review_id IN (:ids) AND " + ticketScope()
+                "SELECT DISTINCT r.id AS review_id,t.status FROM qm_review r JOIN qm_ticket t ON (t.review_id=r.id"
+                        + " OR EXISTS (SELECT 1 FROM qm_ticket_review tr WHERE tr.ticket_id=t.id AND tr.review_id=r.id))"
+                        + " WHERE r.id IN (:ids) AND " + ticketScope()
                         + " ORDER BY t.status",
                 params(scope).addValue("ids", ids),
                 (rs, n) -> new ReviewTicketStatus(uuid(rs, "review_id"), Status.valueOf(rs.getString("status"))));
@@ -176,7 +181,9 @@ public class QualityRepository {
     public List<Ticket> tickets(Scope scope, UUID reviewId, Status status, int limit, int offset) {
         return jdbc.query(
                 "SELECT t.* FROM qm_ticket t WHERE " + ticketScope()
-                        + (reviewId == null ? "" : " AND t.review_id=:review")
+                        + (reviewId == null
+                                ? ""
+                                : " AND (t.review_id=:review OR EXISTS (SELECT 1 FROM qm_ticket_review tr WHERE tr.ticket_id=t.id AND tr.review_id=:review))")
                         + (status == null ? "" : " AND t.status=:status")
                         + " ORDER BY t.created_at DESC,t.id LIMIT :limit OFFSET :offset",
                 params(scope)
@@ -301,7 +308,19 @@ public class QualityRepository {
                 text.clean(rs.getString("guest_reply")),
                 instant(rs, "created_at"),
                 instant(rs, "resolved_at"),
-                rs.getLong("version"));
+                rs.getLong("version"),
+                text.clean(rs.getString("contact_note")),
+                text.clean(rs.getString("verification_note")));
+    }
+
+    public List<Review> ticketReviews(UUID ticket, Scope scope) {
+        return jdbc.query(
+                "SELECT r.* FROM qm_review r WHERE " + reviewScope()
+                        + " AND (EXISTS (SELECT 1 FROM qm_ticket_review tr WHERE tr.ticket_id=:ticket AND tr.review_id=r.id)"
+                        + " OR EXISTS (SELECT 1 FROM qm_ticket t WHERE t.id=:ticket AND t.review_id=r.id))"
+                        + " ORDER BY r.created_at DESC,r.id LIMIT 50",
+                params(scope).addValue("ticket", ticket),
+                reviewMapper());
     }
 
     public static UUID uuid(ResultSet rs, String name) throws SQLException {

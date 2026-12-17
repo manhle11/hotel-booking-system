@@ -616,8 +616,13 @@
 
 .qm-ticket-board {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
+}
+
+.qm-ticket-review-picker {
+  max-height: 24rem;
+  overflow-y: auto;
 }
 
 .qm-ticket-column h2 span {

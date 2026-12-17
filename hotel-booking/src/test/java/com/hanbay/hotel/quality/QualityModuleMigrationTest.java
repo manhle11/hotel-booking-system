@@ -50,7 +50,7 @@ class QualityModuleMigrationTest {
     @BeforeEach
     void resetQualityData() {
         jdbc.execute(
-                "TRUNCATE qm_notification_outbox, qm_survey_token, qm_ticket_event, qm_ticket, qm_review_aspect, qm_review, qm_membership");
+                "TRUNCATE qm_ticket_review, qm_notification_outbox, qm_survey_token, qm_ticket_event, qm_ticket, qm_review_aspect, qm_review, qm_membership");
         jdbc.execute("REFRESH MATERIALIZED VIEW mv_qm_aspect_daily");
     }
 
@@ -65,6 +65,7 @@ class QualityModuleMigrationTest {
                 "qm_alert_rule",
                 "qm_ticket",
                 "qm_ticket_event",
+                "qm_ticket_review",
                 "qm_survey_token",
                 "qm_notification_outbox",
                 "qm_survey_invitation",
