@@ -177,6 +177,15 @@ try {
   await page.getByRole('button', { name: 'Tạo ticket chung' }).click();
   const dialog = page.getByRole('dialog', { name: 'Tạo ticket cho vấn đề cần xử lý' });
   await dialog.getByText('Đã chọn 2/50', { exact: false }).waitFor();
+  const allReviews = dialog.getByRole('checkbox', { name: 'Chọn tất cả phản ánh' });
+  await allReviews.click();
+  await dialog.getByText('Đã chọn 4/50', { exact: false }).waitFor();
+  assert(await allReviews.isChecked());
+  await dialog.getByRole('button', { name: 'Bỏ chọn tất cả' }).click();
+  await dialog.getByText('Đã chọn 0/50', { exact: false }).waitFor();
+  await allReviews.click();
+  await dialog.getByText('Đã chọn 4/50', { exact: false }).waitFor();
+  assert(await allReviews.isChecked());
   assert.equal(await dialog.getByLabel('Đầu mối liên hệ (tùy chọn)').count(), 0);
   assert.equal(await dialog.getByText(/^Bộ phận phụ trách:/).count(), 0);
   await dialog

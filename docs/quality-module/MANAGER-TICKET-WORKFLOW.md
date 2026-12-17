@@ -10,6 +10,10 @@ sắp theo điểm hoặc xem cả khía cạnh chưa có phản ánh.
 - **Phản ánh**: đọc bình luận, xem phòng/nguồn/ngày, mở chi tiết để kiểm tra
   nhãn, chọn nhiều phản ánh cùng vấn đề và bấm **Tạo ticket chung**. Các lựa
   chọn được chuyển vào biểu mẫu tạo ticket, không phải chọn lại.
+  Trong biểu mẫu, **Chọn tất cả phản ánh** chọn cả các trang khác trong cùng
+  khía cạnh và kỳ đang xem. Nếu có hơn 50 phản ánh, nút đổi thành **Chọn tối
+  đa 50 phản ánh**; giữ các lựa chọn hiện tại và bổ sung phản ánh mới nhất
+  đến giới hạn. **Bỏ chọn tất cả** xóa lựa chọn mà không xóa bình luận.
 - **Ticket cần xử lý**: xem cả ticket còn mở từ các kỳ trước, sắp mức độ cao
   trước rồi đến hạn sớm. Mở ticket và dùng **Quản lý khía cạnh** để quay lại.
 - **Thống kê & hiệu quả**: xem xu hướng, phân bố cảm xúc, phòng được nhắc

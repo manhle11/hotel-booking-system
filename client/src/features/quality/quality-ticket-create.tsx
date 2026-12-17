@@ -125,6 +125,39 @@ export function CreateQualityTicketDialog({
       ),
     enabled: Boolean(selectedAspect),
   });
+  const totalReviews = reviews.data?.totalElements ?? 0;
+  const selectionLimit = Math.min(totalReviews, 50);
+  const allSelected = selectionLimit > 0 && selectedReviews.length >= selectionLimit;
+  const selectAll = useMutation({
+    mutationFn: async () => {
+      const aspectCode = form.getFieldValue('aspectCode');
+      const current: string[] = form.getFieldValue('reviewIds') ?? [];
+      const pages = await Promise.all(
+        Array.from({ length: Math.ceil(selectionLimit / 15) }, (_, index) =>
+          index === page - 1 && reviews.data
+            ? Promise.resolve(reviews.data)
+            : qualityApi.inbox({
+                ...period,
+                aspect: aspectCode,
+                sentiment: 'NEGATIVE',
+                page: index,
+              }),
+        ),
+      );
+      return {
+        aspectCode,
+        ids: [
+          ...new Set([
+            ...current,
+            ...pages.flatMap((result) => result.content.map(({ review }) => review.id)),
+          ]),
+        ].slice(0, 50),
+      };
+    },
+    onSuccess: ({ aspectCode, ids }) => {
+      if (form.getFieldValue('aspectCode') === aspectCode) form.setFieldValue('reviewIds', ids);
+    },
+  });
   const create = useMutation({
     mutationFn: ({ due, ...values }: Values) =>
       qualityApi.createTicket({
@@ -150,6 +183,7 @@ export function CreateQualityTicketDialog({
       cancelText="Hủy"
       onOk={() => form.submit()}
       confirmLoading={create.isPending}
+      okButtonProps={{ disabled: selectAll.isPending }}
     >
       <p>
         Gom các phản ánh cùng một vấn đề. Quản lý liên hệ nhân viên và cập nhật kết quả trên web.
@@ -199,12 +233,14 @@ export function CreateQualityTicketDialog({
           <Select
             allowClear
             loading={catalog.isPending}
+            disabled={selectAll.isPending}
             placeholder="Chọn khía cạnh để xem các phản ánh"
             options={catalog.data
               ?.filter((item) => item.active)
               .map((item) => ({ value: item.code, label: item.label }))}
             onChange={() => {
               form.setFieldValue('reviewIds', []);
+              selectAll.reset();
               setPage(1);
             }}
           />
@@ -256,10 +292,42 @@ export function CreateQualityTicketDialog({
             <p>Chỉ chọn những review cùng vấn đề sau khi đọc nội dung.</p>
             {reviews.isError && <QualityLoadError error={reviews.error} retry={reviews.refetch} />}
             {reviews.isPending && <p>Đang tải phản ánh…</p>}
+            {selectAll.isError && (
+              <Alert showIcon type="error" title={qualityError(selectAll.error)} />
+            )}
             {reviews.data && (
               <>
                 {reviews.data.content.length === 0 && (
                   <p>Chưa có phản ánh tiêu cực trong kỳ này.</p>
+                )}
+                {totalReviews > 0 && (
+                  <div className="qm-operation-toolbar">
+                    <Checkbox
+                      checked={allSelected}
+                      indeterminate={selectedReviews.length > 0 && !allSelected}
+                      disabled={selectAll.isPending || reviews.isFetching || create.isPending}
+                      onChange={({ target }) => {
+                        if (target.checked) selectAll.mutate();
+                        else form.setFieldValue('reviewIds', []);
+                      }}
+                    >
+                      {totalReviews > 50 ? 'Chọn tối đa 50 phản ánh' : 'Chọn tất cả phản ánh'}
+                    </Checkbox>
+                    {selectAll.isPending && <span role="status">Đang chọn phản ánh…</span>}
+                    {selectedReviews.length > 0 && (
+                      <Button
+                        size="small"
+                        type="link"
+                        disabled={selectAll.isPending || create.isPending}
+                        onClick={() => {
+                          form.setFieldValue('reviewIds', []);
+                          selectAll.reset();
+                        }}
+                      >
+                        Bỏ chọn tất cả
+                      </Button>
+                    )}
+                  </div>
                 )}
                 <ul className="qm-feed qm-ticket-review-picker">
                   {reviews.data.content.map(({ review, ticketStatuses }) => (
@@ -267,7 +335,8 @@ export function CreateQualityTicketDialog({
                       <Checkbox
                         checked={selectedReviews.includes(review.id)}
                         disabled={
-                          !selectedReviews.includes(review.id) && selectedReviews.length >= 50
+                          selectAll.isPending ||
+                          (!selectedReviews.includes(review.id) && selectedReviews.length >= 50)
                         }
                         onChange={({ target }) => {
                           const current: string[] = form.getFieldValue('reviewIds') ?? [];
@@ -289,6 +358,7 @@ export function CreateQualityTicketDialog({
                 </ul>
                 {reviews.data.totalElements > 15 && (
                   <Pagination
+                    disabled={selectAll.isPending}
                     simple
                     current={page}
                     pageSize={15}

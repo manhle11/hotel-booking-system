@@ -311,6 +311,59 @@ describe('quality workspace', () => {
     expect(await screen.findByRole('heading', { name: 'Xử lý ticket' })).toBeVisible();
   });
 
+  it.each([16, 51])(
+    'selects complaints across pages with the 50-review limit (%i reviews)',
+    async (total) => {
+      const content = Array.from({ length: total }, (_, index) => ({
+        review: { ...review, id: `review-${index}`, text: `Phản ánh vệ sinh ${index}` },
+        aspects: [roomAspect],
+        ticketStatuses: [],
+      }));
+      vi.spyOn(qualityApi, 'catalog').mockResolvedValue([
+        { ...roomAspect, active: true, critical: true },
+      ]);
+      vi.spyOn(qualityApi, 'inbox').mockImplementation(async ({ page }) => ({
+        content: content.slice(page * 15, (page + 1) * 15),
+        totalElements: total,
+        totalPages: Math.ceil(total / 15),
+        size: 15,
+        page,
+        first: page === 0,
+        last: (page + 1) * 15 >= total,
+      }));
+      vi.spyOn(qualityOperations, 'ticket').mockResolvedValue(ticketDetail);
+      vi.spyOn(qualityOperations, 'assignees').mockResolvedValue([]);
+      const create = vi.spyOn(qualityApi, 'createTicket').mockResolvedValue(ticketDetail.ticket);
+      show('/quality/create-ticket');
+      const dialog = await screen.findByRole('dialog');
+      const all = await within(dialog).findByRole('checkbox', {
+        name: total > 50 ? 'Chọn tối đa 50 phản ánh' : 'Chọn tất cả phản ánh',
+      });
+      fireEvent.click(all);
+      const limit = Math.min(total, 50);
+      await waitFor(() =>
+        expect(within(dialog).getByText(new RegExp(`Đã chọn ${limit}/50`))).toBeInTheDocument(),
+      );
+      expect(all).toBeChecked();
+      fireEvent.click(within(dialog).getByRole('checkbox', { name: /Phản ánh vệ sinh 0/ }));
+      await waitFor(() => expect(all).toBePartiallyChecked());
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Bỏ chọn tất cả' }));
+      await waitFor(() => expect(within(dialog).getByText(/Đã chọn 0\/50/)).toBeInTheDocument());
+      expect(all).not.toBeChecked();
+      fireEvent.click(all);
+      await waitFor(() => expect(all).toBeChecked());
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Kiểm tra vệ sinh nhà tắm' }));
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Tạo ticket' }));
+      await waitFor(() => expect(create).toHaveBeenCalled());
+      const ids = create.mock.calls[0][0].reviewIds!;
+      expect(ids).toHaveLength(limit);
+      expect(new Set(ids).size).toBe(limit);
+      expect(ids).toContain(`review-${limit - 1}`);
+      expect(ids).not.toContain('review-50');
+      expect(await screen.findByRole('heading', { name: 'Xử lý ticket' })).toBeInTheDocument();
+    },
+  );
+
   it('uses three board columns and requests completed tickets together', async () => {
     const tickets = vi.spyOn(qualityOperations, 'tickets').mockResolvedValue({
       content: [],
