@@ -283,12 +283,14 @@ describe('quality workspace', () => {
     const create = vi.spyOn(qualityApi, 'createTicket').mockResolvedValue(ticketDetail.ticket);
     show('/quality/create-ticket');
     const dialog = await screen.findByRole('dialog');
-    fireEvent.change(within(dialog).getByLabelText('Vấn đề cần xử lý'), {
-      target: { value: 'Nhà tắm tầng 3 chưa sạch' },
-    });
-    fireEvent.change(within(dialog).getByLabelText('Đầu mối liên hệ (tùy chọn)'), {
-      target: { value: 'Trưởng ca buồng phòng' },
-    });
+    fireEvent.click(
+      await within(dialog).findByRole('button', { name: 'Kiểm tra vệ sinh nhà tắm' }),
+    );
+    expect(within(dialog).getByLabelText('Vấn đề cần xử lý')).toHaveValue(
+      'Kiểm tra vệ sinh nhà tắm',
+    );
+    expect(within(dialog).queryByLabelText('Đầu mối liên hệ (tùy chọn)')).not.toBeInTheDocument();
+    expect(within(dialog).queryByText(/^Bộ phận phụ trách:/)).not.toBeInTheDocument();
     fireEvent.click(await within(dialog).findByRole('checkbox', { name: /Phòng còn bụi/ }));
     fireEvent.click(within(dialog).getByTitle('Next Page'));
     fireEvent.click(await within(dialog).findByRole('checkbox', { name: /Nhà tắm chưa sạch/ }));
@@ -297,15 +299,15 @@ describe('quality workspace', () => {
     await waitFor(() =>
       expect(create).toHaveBeenCalledWith(
         expect.objectContaining({
-          title: 'Nhà tắm tầng 3 chưa sạch',
+          title: 'Kiểm tra vệ sinh nhà tắm',
           aspectCode: roomAspect.code,
           departmentId,
           reviewIds: [id, departmentId],
-          contactNote: 'Trưởng ca buồng phòng',
           slaDueAt: expect.any(String),
         }),
       ),
     );
+    expect(create.mock.calls[0][0]).not.toHaveProperty('contactNote');
     expect(await screen.findByRole('heading', { name: 'Xử lý ticket' })).toBeVisible();
   });
 

@@ -29,13 +29,16 @@ Thay đổi giao diện này cần backend mới, không cần migration bổ su
 ## Các bước xử lý
 
 1. Quản lý xem trang **Khía cạnh**, chọn kỳ và đọc các phản ánh tiêu cực.
-2. Chọn **Tạo ticket cho khía cạnh**, đặt tên vấn đề cụ thể và chọn các review
+2. Chọn **Tạo ticket cho vấn đề**, đặt tên vấn đề cụ thể và chọn các review
    cùng vấn đề. Có thể chọn tối đa 50 review, kể cả qua nhiều trang.
    Bộ phận được xác định theo khía cạnh. Cũng có thể tạo ticket từ trang
    **Ticket**, chọn bộ phận nếu vấn đề chưa có khía cạnh phù hợp.
-3. Ghi đầu mối liên hệ (ví dụ: trưởng ca buồng phòng tầng 3) và hạn xử lý theo
-   giờ Việt Nam. Đầu mối không cần tài khoản trên web. Người phụ trách có
-   tài khoản vẫn có thể được quản lý chọn như trước.
+3. Có thể chọn một mẫu **Gợi ý tên việc** theo khía cạnh, sau đó sửa hoặc thêm
+   phòng/tầng nếu biết. Đây là mẫu tham khảo do quản lý lựa chọn, không phải
+   kết luận tự động từ nội dung review. Ví dụ: **Kiểm tra tình trạng thoát
+   nước nhà tắm** → **Kiểm tra thoát nước nhà tắm tầng 3**. Đặt hạn xử lý theo
+   giờ Việt Nam. Biểu mẫu không yêu cầu đầu mối liên hệ và không hiển thị
+   dòng bộ phận được chọn tự động; bộ phận vẫn được xác định theo khía cạnh.
 4. Sau khi trao đổi qua điện thoại hoặc trực tiếp, quản lý chuyển ticket từ
    **Mới** sang **Đang xử lý**. Nhân viên xử lý và báo lại bên ngoài web.
 5. Quản lý ghi **Kết quả xử lý** và **Xác nhận kết quả kiểm tra**, sau đó lưu

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Checkbox, Form, Input, Modal, Pagination, Select, Tag } from 'antd';
+import { Alert, Button, Checkbox, Form, Input, Modal, Pagination, Select, Tag } from 'antd';
 import dayjs from 'dayjs';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -22,10 +22,72 @@ type Values = {
   aspectCode?: string;
   departmentId: string;
   severity: Severity;
-  contactNote?: string;
   due: string;
   reviewIds: string[];
 };
+
+function titleSuggestions(code?: string) {
+  const [entity, attribute] = code?.split('#') ?? [];
+  if (attribute === 'CLEANLINESS')
+    return [
+      'Kiểm tra vệ sinh nhà tắm',
+      'Kiểm tra vệ sinh khăn, ga và vật dụng',
+      'Rà soát việc vệ sinh trước khi bàn giao phòng',
+    ];
+  if (attribute === 'PRICES')
+    return [
+      'Đối chiếu khoản thu bị phản ánh',
+      'Kiểm tra thông tin giá và phụ phí',
+      'Rà soát cách thông báo giá cho khách',
+    ];
+  if (attribute === 'COMFORT')
+    return [
+      'Kiểm tra tiếng ồn tại khu vực được phản ánh',
+      'Kiểm tra nhiệt độ và thông gió',
+      'Kiểm tra mức độ thoải mái khi sử dụng tiện nghi',
+    ];
+  if (code === 'ROOM_AMENITIES#DESIGN&FEATURES')
+    return [
+      'Kiểm tra tình trạng thoát nước nhà tắm',
+      'Kiểm tra cửa và thiết bị nhà tắm',
+      'Rà soát cách bố trí tiện nghi phòng',
+    ];
+  if (entity === 'SERVICE')
+    return [
+      'Xác minh thái độ phục vụ của nhân viên',
+      'Rà soát việc tiếp nhận và hỗ trợ yêu cầu của khách',
+      'Kiểm tra thời gian phản hồi và bàn giao giữa các ca',
+    ];
+  if (entity === 'FOOD&DRINKS')
+    return attribute === 'STYLE&OPTIONS'
+      ? [
+          'Rà soát độ đa dạng của thực đơn',
+          'Kiểm tra khẩu phần và lựa chọn món ăn',
+          'Rà soát món ăn theo nhu cầu của khách',
+        ]
+      : [
+          'Kiểm tra chất lượng món ăn được phản ánh',
+          'Rà soát thời gian phục vụ bữa ăn',
+          'Kiểm tra chất lượng đồ uống',
+        ];
+  if (entity === 'ROOM_AMENITIES')
+    return [
+      'Kiểm tra tình trạng thiết bị và tiện nghi phòng',
+      'Kiểm tra điều hòa và nước nóng',
+      'Rà soát vật dụng cần bổ sung cho phòng',
+    ];
+  if (entity === 'ROOMS')
+    return [
+      'Kiểm tra tình trạng phòng được phản ánh',
+      'Rà soát bố trí và không gian phòng',
+      'Kiểm tra phòng trước khi bàn giao cho khách',
+    ];
+  return [
+    'Kiểm tra hạng mục khách phản ánh',
+    'Xác minh tình trạng tại khu vực được phản ánh',
+    'Rà soát quy trình phục vụ liên quan',
+  ];
+}
 
 export function CreateQualityTicketDialog({
   period,
@@ -41,6 +103,7 @@ export function CreateQualityTicketDialog({
   const [form] = Form.useForm<Values>();
   const selectedAspect = Form.useWatch('aspectCode', form);
   const selectedReviews = Form.useWatch('reviewIds', form) ?? [];
+  const title = Form.useWatch('title', form) ?? '';
   const [page, setPage] = useState(1);
   const client = useQueryClient();
   const navigate = useNavigate();
@@ -110,11 +173,28 @@ export function CreateQualityTicketDialog({
         <Form.Item
           label="Vấn đề cần xử lý"
           name="title"
-          extra="Ví dụ: Nhà tắm tầng 3 chưa được vệ sinh kỹ."
+          extra="Ghi việc cần kiểm tra, hạng mục và phạm vi nếu biết. Ví dụ: Kiểm tra thoát nước nhà tắm tầng 3."
           rules={[{ required: true, whitespace: true, message: 'Nhập vấn đề cụ thể cần xử lý.' }]}
         >
           <Input maxLength={200} />
         </Form.Item>
+        <section className="qm-ticket-title-suggestions" aria-label="Gợi ý tên việc">
+          <p>
+            Chọn nhanh một tên việc phù hợp với phản ánh, sau đó sửa hoặc thêm phòng/tầng nếu cần.
+          </p>
+          <div>
+            {titleSuggestions(selectedAspect).map((suggestion) => (
+              <Button
+                key={suggestion}
+                size="small"
+                type={title === suggestion ? 'primary' : 'default'}
+                onClick={() => form.setFieldValue('title', suggestion)}
+              >
+                {suggestion}
+              </Button>
+            ))}
+          </div>
+        </section>
         <Form.Item label="Khía cạnh" name="aspectCode">
           <Select
             allowClear
@@ -129,15 +209,7 @@ export function CreateQualityTicketDialog({
             }}
           />
         </Form.Item>
-        {aspect ? (
-          <p>
-            Bộ phận phụ trách:{' '}
-            <strong>
-              {departments.data?.find((item) => item.id === aspect.departmentId)?.name ??
-                'Đang tải…'}
-            </strong>
-          </p>
-        ) : (
+        {!selectedAspect && (
           <Form.Item
             label="Bộ phận phụ trách"
             name="departmentId"
@@ -153,13 +225,6 @@ export function CreateQualityTicketDialog({
         )}
         <div className="qm-ticket-fields">
           <Form.Item
-            label="Đầu mối liên hệ (tùy chọn)"
-            name="contactNote"
-            extra="Ví dụ: trưởng ca buồng phòng tầng 3. Không cần tài khoản trên web."
-          >
-            <Input maxLength={200} />
-          </Form.Item>
-          <Form.Item
             label="Hạn xử lý (giờ Việt Nam)"
             name="due"
             rules={[
@@ -174,12 +239,12 @@ export function CreateQualityTicketDialog({
           >
             <Input type="datetime-local" />
           </Form.Item>
+          <Form.Item label="Mức độ ưu tiên" name="severity">
+            <Select
+              options={Object.entries(severityLabels).map(([value, label]) => ({ value, label }))}
+            />
+          </Form.Item>
         </div>
-        <Form.Item label="Mức độ ưu tiên" name="severity">
-          <Select
-            options={Object.entries(severityLabels).map(([value, label]) => ({ value, label }))}
-          />
-        </Form.Item>
         <Form.Item name="reviewIds" hidden>
           <Checkbox.Group />
         </Form.Item>

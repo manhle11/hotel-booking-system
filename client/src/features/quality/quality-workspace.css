@@ -625,6 +625,31 @@
   overflow-y: auto;
 }
 
+.qm-ticket-title-suggestions {
+  margin: -4px 0 20px;
+}
+
+.qm-ticket-title-suggestions p {
+  margin: 0 0 8px;
+  color: #52627a;
+  font-size: 13px;
+}
+
+.qm-ticket-title-suggestions > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.qm-ticket-title-suggestions .ant-btn {
+  height: auto;
+  min-height: 30px;
+  max-width: 100%;
+  padding: 5px 10px;
+  text-align: left;
+  white-space: normal;
+}
+
 .qm-ticket-column h2 span {
   margin-left: 4px;
   color: var(--qm-muted);

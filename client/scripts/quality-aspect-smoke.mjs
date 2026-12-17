@@ -177,6 +177,22 @@ try {
   await page.getByRole('button', { name: 'Tạo ticket chung' }).click();
   const dialog = page.getByRole('dialog', { name: 'Tạo ticket cho vấn đề cần xử lý' });
   await dialog.getByText('Đã chọn 2/50', { exact: false }).waitFor();
+  assert.equal(await dialog.getByLabel('Đầu mối liên hệ (tùy chọn)').count(), 0);
+  assert.equal(await dialog.getByText(/^Bộ phận phụ trách:/).count(), 0);
+  await dialog
+    .getByRole('button', { name: 'Kiểm tra tình trạng thoát nước nhà tắm', exact: true })
+    .click();
+  assert.equal(
+    await dialog.getByLabel('Vấn đề cần xử lý').inputValue(),
+    'Kiểm tra tình trạng thoát nước nhà tắm',
+  );
+  await dialog.getByLabel('Vấn đề cần xử lý').fill('Kiểm tra thoát nước nhà tắm tầng 3');
+  await dialog.evaluate(async (node) => {
+    await Promise.allSettled(
+      node.getAnimations({ subtree: true }).map((animation) => animation.finished),
+    );
+  });
+  await page.screenshot({ path: join(output, 'create-ticket.png') });
   await dialog.getByRole('button', { name: 'Hủy', exact: true }).click();
   await page.getByRole('tab', { name: /Ticket cần xử lý/ }).click();
   await page.getByRole('link', { name: 'Kiểm tra thoát nước nhà tắm tầng 3' }).waitFor();
