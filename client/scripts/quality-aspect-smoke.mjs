@@ -152,6 +152,23 @@ try {
   page.setDefaultTimeout(10_000);
   await page.goto(`${base}/quality/aspects?from=2026-11-18&to=2026-12-17`);
   await page.getByRole('heading', { name: rows[0].label }).waitFor();
+  const cards = await page.locator('.qm-aspect-option').evaluateAll((nodes) =>
+    nodes.map((node) => {
+      const bounds = node.getBoundingClientRect();
+      return {
+        width: bounds.width,
+        height: bounds.height,
+        countRight: node.querySelector('.qm-aspect-option-heading > span').getBoundingClientRect()
+          .right,
+        overdueRight: node.querySelector('.qm-aspect-overdue').getBoundingClientRect().right,
+      };
+    }),
+  );
+  for (const card of cards) {
+    for (const field of ['width', 'height', 'countRight', 'overdueRight']) {
+      assert(Math.abs(card[field] - cards[0][field]) < 1, `Aspect cards must align: ${field}`);
+    }
+  }
   await page.getByRole('checkbox', { name: 'Chọn phản ánh phòng 301' }).check();
   await page.getByRole('checkbox', { name: 'Chọn phản ánh phòng 302' }).check();
   await mkdir(output, { recursive: true });

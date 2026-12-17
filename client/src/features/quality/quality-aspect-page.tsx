@@ -170,7 +170,7 @@ export function QualityAspectPage() {
                 />
               </div>
               {filtered.length ? (
-                <ul className="qm-aspect-list">
+                <ul className="qm-aspect-directory-list">
                   {filtered.map((row) => (
                     <li key={row.code}>
                       <Link
