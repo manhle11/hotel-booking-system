@@ -53,6 +53,11 @@ Quản lý và trưởng bộ phận có quyền trong phạm vi hiện có cậ
 `QM_STAFF` chỉ xem ticket được giao. Quyền đọc review liên quan vẫn được
 giới hạn theo bộ phận và ticket được giao.
 
+Chi tiết ticket hiển thị review liên quan trong một khung, mỗi lần một review.
+Có thể tìm theo nội dung/phòng, chọn review từ danh sách hoặc dùng nút trước/sau.
+Mở nhãn và phản hồi bằng ngăn chi tiết ngay trên trang; việc duyệt review không
+làm mất kết quả xử lý đang nhập. Bình luận dài được cuộn trong khung đọc.
+
 ## Sau khi hoàn tất
 
 - Giữ nguyên review, nhãn cảm xúc và công thức điểm. Hoàn tất ticket không

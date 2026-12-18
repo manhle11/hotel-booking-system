@@ -156,7 +156,7 @@ try {
         data = {
           ticket: handlingTicket,
           review: null,
-          relatedReviews: [],
+          relatedReviews: reviewRows(rows[0].code).map((row) => row.review),
           events: [],
           allowedStatuses:
             handlingTicket.status === 'OPEN'
@@ -254,6 +254,9 @@ try {
   await page.screenshot({ path: join(output, 'tickets.png'), fullPage: true });
   await page.getByRole('link', { name: 'Kiểm tra thoát nước nhà tắm tầng 3' }).click();
   await page.getByRole('heading', { name: 'Xử lý ticket' }).waitFor();
+  const related = page.getByRole('region', { name: 'Review liên quan' });
+  await related.locator('.ant-pagination-next').click();
+  await related.getByText('Phòng 302', { exact: true }).waitFor();
   assert.equal(await page.getByLabel('Đầu mối liên hệ (tùy chọn)').count(), 0);
   assert.equal(await page.getByLabel('Nguyên nhân gốc (tùy chọn)').count(), 0);
   assert.equal(await page.getByLabel('Xác nhận kết quả kiểm tra').count(), 0);

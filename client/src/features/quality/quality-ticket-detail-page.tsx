@@ -7,11 +7,9 @@ import { Link, useOutletContext, useParams } from 'react-router-dom';
 import { ROUTE_PATHS } from '../../routes/routePaths';
 import { formatHotelDateTime } from '../../utils/hotel-time';
 import {
-  effectiveSentiment,
   qualityError,
   qualityOperations,
   sentiments,
-  sources,
   ticketStatuses,
   type QualityScope,
   type TicketDetail,
@@ -22,6 +20,7 @@ import {
 import { qualitySearch, useQualitySearch } from './quality-search';
 import { QualityLoadError } from './quality-shell';
 import { DismissTicketDialog } from './quality-ticket-resolution';
+import { TicketRelatedReviews } from './quality-ticket-reviews';
 import { TicketSeverity, TicketSla } from './quality-tickets-page';
 
 const eventLabels: Record<string, string> = {
@@ -97,7 +96,6 @@ export function QualityTicketDetailPage() {
 
 function Detail({ data, scope }: { data: TicketDetail; scope: QualityScope }) {
   const { ticket, review, reviewAspect, events, staffNames } = data;
-  const { period } = useQualitySearch();
   const client = useQueryClient();
   const [saved, setSaved] = useState(false);
   const [dismissal, setDismissal] = useState<TicketDetail>();
@@ -179,33 +177,12 @@ function Detail({ data, scope }: { data: TicketDetail; scope: QualityScope }) {
           )}
         </section>
         <div className="qm-ticket-side">
-          {relatedReviews.map((linkedReview) => (
-            <section key={linkedReview.id} className="qm-panel qm-operation-content">
-              <h2>{relatedReviews.length > 1 ? 'Review liên quan' : 'Review gốc'}</h2>
-              <small className="qm-muted">
-                {sources[linkedReview.source]} · {formatHotelDateTime(linkedReview.createdAt)}
-                {linkedReview.roomNo && ` · Phòng ${linkedReview.roomNo}`}
-                {linkedReview.rating !== null &&
-                  linkedReview.rating !== undefined &&
-                  ` · ${linkedReview.rating}/5 sao`}
-              </small>
-              <p className="qm-full-review">{linkedReview.text || 'Review chỉ có số sao.'}</p>
-              {reviewAspect && linkedReview.id === review?.id && (
-                <div>
-                  <Tag>
-                    {reviewAspect.label} · {sentiments[effectiveSentiment(reviewAspect)]}
-                  </Tag>
-                </div>
-              )}
-              {scope?.role !== 'QM_STAFF' && (
-                <Link
-                  to={`${ROUTE_PATHS.qualityReviews}?${qualitySearch(period, { review: linkedReview.id })}`}
-                >
-                  Xem nhãn và phản hồi của review
-                </Link>
-              )}
-            </section>
-          ))}
+          <TicketRelatedReviews
+            reviews={relatedReviews}
+            scope={scope}
+            aspect={reviewAspect}
+            primaryReviewId={review?.id}
+          />
           <section className="qm-panel qm-operation-content">
             <h2>Dòng thời gian</h2>
             {comment.isError && <Alert type="error" showIcon title={qualityError(comment.error)} />}

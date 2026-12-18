@@ -345,6 +345,38 @@ describe('quality workspace', () => {
     },
   );
 
+  it('browses and searches related reviews without losing an unsaved handling result', async () => {
+    vi.spyOn(qualityOperations, 'ticket').mockResolvedValue({
+      ...ticketDetail,
+      ticket: { ...ticketDetail.ticket, status: 'IN_PROGRESS' },
+      allowedStatuses: ['RESOLVED'],
+      relatedReviews: [
+        { ...review, id: 'r1', roomNo: '301', text: 'Nhà tắm đọng nước.' },
+        { ...review, id: 'r2', roomNo: '302', text: 'Khăn còn bụi.' },
+        { ...review, id: 'r3', roomNo: '303', text: 'Thiết bị hỏng.' },
+      ],
+    });
+    show(`/quality/tickets/${id}`);
+    const panel = await screen.findByRole('region', { name: 'Review liên quan' });
+    expect(within(panel).getByText('Nhà tắm đọng nước.')).toBeInTheDocument();
+    expect(within(panel).queryByText('Khăn còn bụi.')).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Kết quả xử lý'), {
+      target: { value: 'Đang kiểm tra' },
+    });
+    fireEvent.click(within(panel).getByTitle('Next Page'));
+    expect(await within(panel).findByText('Khăn còn bụi.')).toBeInTheDocument();
+    fireEvent.change(within(panel).getByRole('textbox', { name: 'Tìm review liên quan' }), {
+      target: { value: 'thiet bi' },
+    });
+    expect(await within(panel).findByText('Thiết bị hỏng.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Kết quả xử lý')).toHaveValue('Đang kiểm tra');
+    fireEvent.change(within(panel).getByRole('textbox', { name: 'Tìm review liên quan' }), {
+      target: { value: 'không tồn tại' },
+    });
+    expect(await within(panel).findByText('Không tìm thấy review phù hợp.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Kết quả xử lý')).toHaveValue('Đang kiểm tra');
+  });
+
   it('uses three board columns and requests completed tickets together', async () => {
     const tickets = vi.spyOn(qualityOperations, 'tickets').mockResolvedValue({
       content: [],
@@ -367,7 +399,7 @@ describe('quality workspace', () => {
     ]);
   });
 
-  it('shows a handling checklist and confirms label errors without inventing a result', async () => {
+  it('confirms label errors without inventing a handling result', async () => {
     const reason = 'Khách khen vệ sinh phòng tắm.';
     const closed = { ...ticketDetail.ticket, status: 'CLOSED' as const, dismissalReason: reason };
     vi.spyOn(qualityOperations, 'ticket')
@@ -384,7 +416,8 @@ describe('quality workspace', () => {
 
     expect(screen.queryByText('Gợi ý các bước xử lý')).not.toBeInTheDocument();
     fireEvent.click(await screen.findByRole('button', { name: 'Đóng do nhãn sai' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Đóng do nhãn sai' });
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Đóng do nhãn sai')).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Xác nhận đóng' }));
     expect(await within(dialog).findByText('Nhập lý do xác nhận nhãn sai.')).toBeInTheDocument();
     expect(dismiss).not.toHaveBeenCalled();

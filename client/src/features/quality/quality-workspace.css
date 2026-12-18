@@ -1513,3 +1513,58 @@
     min-height: 36px;
   }
 }
+
+.qm-ticket-reviews {
+  display: grid;
+  gap: 14px;
+}
+.qm-ticket-reviews-heading,
+.qm-ticket-reviews-navigation {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.qm-ticket-reviews-heading h2 {
+  margin: 0;
+}
+.qm-ticket-reviews > .ant-select {
+  width: 100%;
+  min-width: 0;
+}
+.qm-ticket-review-reader {
+  min-width: 0;
+  padding: 15px;
+  border: 1px solid var(--qm-border);
+  border-radius: 9px;
+  background: #f5f8fc;
+}
+.qm-ticket-review-reader > strong,
+.qm-ticket-review-reader > small {
+  display: block;
+}
+.qm-ticket-review-reader > small {
+  color: var(--qm-muted);
+  margin-top: 5px;
+  font-size: 12px;
+}
+.qm-ticket-review-reader .qm-full-review {
+  max-height: 18rem;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  margin: 14px 0 0;
+  line-height: 1.75;
+}
+.qm-ticket-reviews-navigation > span {
+  color: var(--qm-muted);
+  font-size: 12px;
+}
+.qm-ticket-reviews > .ant-btn {
+  justify-self: start;
+  max-width: 100%;
+  white-space: normal;
+  height: auto;
+  min-height: 32px;
+}
