@@ -172,40 +172,24 @@ describe('quality workspace', () => {
     expect(screen.getByText('Đã xử lý')).toBeVisible();
   });
 
-  it('shows the current department and saves a suggested transfer with handling notes', async () => {
-    const detail = ticketDetail;
-    const transferred = { ...detail.ticket, departmentId: 'housekeeping', version: 3 };
-    vi.spyOn(qualityOperations, 'ticket')
-      .mockResolvedValueOnce(detail)
-      .mockResolvedValue({
-        ...detail,
-        ticket: transferred,
-        departmentName: 'Buồng phòng',
-        suggestedDepartment: null,
-      });
-    vi.spyOn(qualityOperations, 'assignees').mockResolvedValue([]);
-    const patch = vi.spyOn(qualityOperations, 'patchTicket').mockResolvedValue(transferred);
+  it('starts processing without requiring optional fields', async () => {
+    vi.spyOn(qualityOperations, 'ticket').mockResolvedValue(ticketDetail);
+    const patch = vi.spyOn(qualityOperations, 'patchTicket').mockResolvedValue(ticketDetail.ticket);
     show(`/quality/tickets/${id}`);
-
-    expect(await screen.findByText('Lễ tân', { exact: true })).toBeVisible();
-    expect(screen.getByText('Chờ bộ phận tiếp nhận')).toBeVisible();
-    fireEvent.click(screen.getByRole('checkbox', { name: /Chuyển đến Buồng phòng/ }));
-    fireEvent.change(screen.getByLabelText('Nguyên nhân gốc (tùy chọn)'), {
-      target: { value: 'Sàn còn bụi' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Lưu xử lý' }));
-    expect(await screen.findByText('Buồng phòng', { exact: true })).toBeVisible();
-    expect(patch).toHaveBeenCalledWith(
-      id,
-      expect.objectContaining({
-        version: 2,
-        routeDepartmentId: 'housekeeping',
-        rootCause: 'Sàn còn bụi',
-      }),
+    fireEvent.mouseDown(await screen.findByRole('combobox', { name: 'Trạng thái xử lý' }));
+    fireEvent.click(
+      await screen.findByText('Đang xử lý', { selector: '.ant-select-item-option-content' }),
     );
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu xử lý' }));
+    await waitFor(() =>
+      expect(patch).toHaveBeenCalledWith(id, expect.objectContaining({ status: 'IN_PROGRESS' })),
+    );
+    expect(screen.queryByLabelText('Đầu mối liên hệ (tùy chọn)')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Nguyên nhân gốc (tùy chọn)')).not.toBeInTheDocument();
+    expect(screen.queryByText('Gợi ý các bước xử lý')).not.toBeInTheDocument();
   });
 
-  it('requires the manager to verify the result before completing a ticket', async () => {
+  it('requires a handling result before completing a ticket', async () => {
     const detail = {
       ...ticketDetail,
       ticket: { ...ticketDetail.ticket, status: 'IN_PROGRESS' as const },
@@ -220,15 +204,12 @@ describe('quality workspace', () => {
     fireEvent.click(
       await screen.findByText('Đã xử lý', { selector: '.ant-select-item-option-content' }),
     );
-    fireEvent.change(screen.getByLabelText('Kết quả xử lý'), {
-      target: { value: 'Đã vệ sinh nhà tắm' },
-    });
     fireEvent.click(screen.getByRole('button', { name: 'Lưu xử lý' }));
     expect(
-      await screen.findByText('Ghi cách kiểm tra và kết quả xác nhận trước khi hoàn tất ticket.'),
+      await screen.findByText('Nhập kết quả xử lý trước khi hoàn tất ticket.'),
     ).toBeInTheDocument();
     expect(patch).not.toHaveBeenCalled();
-    fireEvent.change(screen.getByLabelText('Xác nhận kết quả kiểm tra'), {
+    fireEvent.change(screen.getByLabelText('Kết quả xử lý'), {
       target: { value: 'Đã kiểm tra thực tế, đạt yêu cầu' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Lưu xử lý' }));
@@ -237,7 +218,7 @@ describe('quality workspace', () => {
         id,
         expect.objectContaining({
           status: 'RESOLVED',
-          verificationNote: 'Đã kiểm tra thực tế, đạt yêu cầu',
+          actionTaken: 'Đã kiểm tra thực tế, đạt yêu cầu',
         }),
       ),
     );
@@ -401,15 +382,8 @@ describe('quality workspace', () => {
     const dismiss = vi.spyOn(qualityOperations, 'dismissTicket').mockResolvedValue(closed);
     show(`/quality/tickets/${id}`);
 
-    const suggestions = await screen.findByText('Gợi ý các bước xử lý');
-    expect(suggestions.parentElement).toHaveTextContent('Vệ sinh lại khu vực');
-    expect(screen.getByLabelText('Kết quả xử lý')).toHaveValue('');
-    fireEvent.click(suggestions);
-    fireEvent.click(screen.getByRole('button', { name: /Ghi đã thực hiện: Vệ sinh lại/ }));
-    expect(screen.getByLabelText('Kết quả xử lý')).toHaveValue(
-      'Đã vệ sinh lại khu vực khách phản ánh.',
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Đóng do nhãn sai' }));
+    expect(screen.queryByText('Gợi ý các bước xử lý')).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'Đóng do nhãn sai' }));
     const dialog = await screen.findByRole('dialog', { name: 'Đóng do nhãn sai' });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Xác nhận đóng' }));
     expect(await within(dialog).findByText('Nhập lý do xác nhận nhãn sai.')).toBeInTheDocument();

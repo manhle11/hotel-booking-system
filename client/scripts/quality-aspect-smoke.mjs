@@ -55,6 +55,25 @@ const pageOf = (content, size = 15) => ({
   first: true,
   last: true,
 });
+let handlingTicket = {
+  id: 'ticket-1',
+  code: 'QM-800',
+  title: 'Kiểm tra thoát nước nhà tắm tầng 3',
+  status: 'OPEN',
+  severity: 'HIGH',
+  departmentId: 'housekeeping',
+  aspectCode: rows[0].code,
+  assigneeId: null,
+  contactNote: null,
+  rootCause: null,
+  verificationNote: null,
+  actionTaken: null,
+  dismissalReason: null,
+  resolvedAt: null,
+  createdAt: '2026-11-01T00:00:00Z',
+  slaDueAt: '2026-11-03T00:00:00Z',
+  version: 0,
+};
 let browser;
 const server = spawn(
   process.execPath,
@@ -125,7 +144,33 @@ try {
       };
     } else if (path === '/quality/reviews')
       data = pageOf(reviewRows(url.searchParams.get('aspect')));
-    else if (path === '/quality/tickets')
+    else if (path === '/quality/tickets/ticket-1') {
+      if (route.request().method() === 'PATCH') {
+        handlingTicket = {
+          ...handlingTicket,
+          ...route.request().postDataJSON(),
+          version: handlingTicket.version + 1,
+        };
+        data = handlingTicket;
+      } else
+        data = {
+          ticket: handlingTicket,
+          review: null,
+          relatedReviews: [],
+          events: [],
+          allowedStatuses:
+            handlingTicket.status === 'OPEN'
+              ? ['IN_PROGRESS']
+              : handlingTicket.status === 'IN_PROGRESS'
+                ? ['RESOLVED']
+                : ['IN_PROGRESS'],
+          staffNames: {},
+          departmentName: 'Buồng phòng',
+          suggestedDepartment: null,
+          reviewAspect: null,
+          canDismiss: false,
+        };
+    } else if (path === '/quality/tickets')
       data = pageOf(
         [
           {
@@ -207,6 +252,27 @@ try {
   await page.getByRole('link', { name: 'Kiểm tra thoát nước nhà tắm tầng 3' }).waitFor();
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: join(output, 'tickets.png'), fullPage: true });
+  await page.getByRole('link', { name: 'Kiểm tra thoát nước nhà tắm tầng 3' }).click();
+  await page.getByRole('heading', { name: 'Xử lý ticket' }).waitFor();
+  assert.equal(await page.getByLabel('Đầu mối liên hệ (tùy chọn)').count(), 0);
+  assert.equal(await page.getByLabel('Nguyên nhân gốc (tùy chọn)').count(), 0);
+  assert.equal(await page.getByLabel('Xác nhận kết quả kiểm tra').count(), 0);
+  await page.getByRole('combobox', { name: 'Trạng thái xử lý' }).click();
+  await page.getByTitle('Đang xử lý', { exact: true }).click();
+  await page.getByRole('button', { name: 'Lưu xử lý' }).click();
+  await page.getByText('Đã lưu xử lý ticket.', { exact: true }).waitFor();
+  await page.getByRole('combobox', { name: 'Trạng thái xử lý' }).click();
+  await page.getByTitle('Đã xử lý', { exact: true }).click();
+  await page.getByRole('button', { name: 'Lưu xử lý' }).click();
+  await page.getByText('Nhập kết quả xử lý trước khi hoàn tất ticket.', { exact: true }).waitFor();
+  await page.getByLabel('Kết quả xử lý').fill('Đã thông tắc và kiểm tra, nước thoát bình thường.');
+  await page.getByRole('button', { name: 'Lưu xử lý' }).click();
+  await page
+    .getByText('Đã hoàn tất khắc phục — tiếp tục theo dõi phản hồi.', { exact: true })
+    .waitFor();
+  await page.screenshot({ path: join(output, 'ticket-handling.png') });
+  await page.getByRole('link', { name: 'Quản lý khía cạnh' }).click();
+
   await page.getByRole('tab', { name: /Phản ánh \(/ }).click();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.evaluate(() => window.scrollTo(0, 0));

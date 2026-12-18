@@ -314,7 +314,10 @@ public class QualityTicketService {
                 : text.clean(request.verificationNote(), names);
         boolean reopened =
                 (old.status() == Status.RESOLVED || old.status() == Status.CLOSED) && status == Status.IN_PROGRESS;
-        if (reopened) verification = null;
+        if (reopened) {
+            verification = null;
+            action = null;
+        }
         if (java.util.stream.Stream.of(cause, action, reply, verification)
                 .filter(Objects::nonNull)
                 .anyMatch(value -> value.length() > 4000))
@@ -323,8 +326,6 @@ public class QualityTicketService {
         String dismissal = status == Status.CLOSED ? old.dismissalReason() : null;
         if (resolved && dismissal == null && (action == null || action.isBlank()))
             throw QualityException.invalid("Nhập kết quả xử lý trước khi hoàn tất ticket");
-        if (resolved && dismissal == null && (verification == null || verification.isBlank()))
-            throw QualityException.invalid("Ghi cách kiểm tra và kết quả xác nhận trước khi hoàn tất ticket");
         var now = clock.instant();
         store.jdbc()
                 .update(
@@ -364,7 +365,7 @@ public class QualityTicketService {
         }
         if (resolved && dismissal == null) {
             event.put("actionTaken", action);
-            event.put("verificationNote", verification);
+            if (verification != null) event.put("verificationNote", verification);
         }
         if (!Objects.equals(assignee, old.assigneeId())) {
             event.put("previousAssignee", old.assigneeId());

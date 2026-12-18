@@ -878,21 +878,11 @@ class QualityBackendIntegrationTest {
                 .andExpect(status().isConflict());
         mvc.perform(json(patch(url).with(manager()), Map.of("version", 1, "status", "RESOLVED")))
                 .andExpect(status().isBadRequest());
-        mvc.perform(json(
-                        patch(url).with(manager()),
-                        Map.of("version", 1, "status", "RESOLVED", "actionTaken", "Vệ sinh lại")))
+        mvc.perform(json(patch(url).with(manager()), Map.of("version", 1, "status", "RESOLVED", "actionTaken", "   ")))
                 .andExpect(status().isBadRequest());
         mvc.perform(json(
                         patch(url).with(manager()),
-                        Map.of(
-                                "version",
-                                1,
-                                "status",
-                                "RESOLVED",
-                                "actionTaken",
-                                "Vệ sinh lại",
-                                "verificationNote",
-                                "Đã kiểm tra thực tế, phòng sạch")))
+                        Map.of("version", 1, "status", "RESOLVED", "actionTaken", "Vệ sinh lại")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("RESOLVED"))
                 .andExpect(jsonPath("$.data.rootCause").isEmpty());

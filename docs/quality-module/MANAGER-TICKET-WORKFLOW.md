@@ -45,9 +45,9 @@ Thay đổi giao diện này cần backend mới, không cần migration bổ su
    dòng bộ phận được chọn tự động; bộ phận vẫn được xác định theo khía cạnh.
 4. Sau khi trao đổi qua điện thoại hoặc trực tiếp, quản lý chuyển ticket từ
    **Mới** sang **Đang xử lý**. Nhân viên xử lý và báo lại bên ngoài web.
-5. Quản lý ghi **Kết quả xử lý** và **Xác nhận kết quả kiểm tra**, sau đó lưu
-   trạng thái **Đã xử lý**. Nguyên nhân gốc là tùy chọn. Xác nhận có thể dựa
-   trên kiểm tra thực tế, trưởng bộ phận hoặc khách còn lưu trú.
+5. Quản lý nhập **Kết quả xử lý**, sau đó lưu trạng thái **Đã xử lý**.
+   Form chỉ có trạng thái và kết quả; không yêu cầu đầu mối, nguyên nhân gốc
+   hoặc xác nhận kiểm tra riêng. Backend từ chối hoàn tất nếu kết quả để trống.
 
 Quản lý và trưởng bộ phận có quyền trong phạm vi hiện có cập nhật ticket;
 `QM_STAFF` chỉ xem ticket được giao. Quyền đọc review liên quan vẫn được
@@ -57,10 +57,10 @@ giới hạn theo bộ phận và ticket được giao.
 
 - Giữ nguyên review, nhãn cảm xúc và công thức điểm. Hoàn tất ticket không
   xóa phản ánh tiêu cực hoặc cộng điểm cho khía cạnh.
-- Lưu thời điểm hoàn tất, kết quả và cách xác nhận trong lịch sử. Có thể
+- Lưu thời điểm hoàn tất và kết quả trong lịch sử. Có thể
   tiếp tục xem điểm trước/sau xử lý tại trang khía cạnh.
-- Nếu xử lý chưa đạt, quản lý chuyển lại **Đang xử lý**. Hệ thống xóa xác
-  nhận hiện tại và yêu cầu xác nhận mới khi hoàn tất lần tiếp theo; xác nhận
+- Nếu xử lý chưa đạt, quản lý chuyển lại **Đang xử lý**. Hệ thống xóa kết
+  quả hiện tại và yêu cầu nhập kết quả khi hoàn tất lần tiếp theo; kết quả
   trước đó vẫn nằm trong dòng thời gian.
 - Bảng chỉ có ba cột. Ticket `CLOSED` từ dữ liệu cũ được hiển thị cùng cột
   **Đã xử lý**. Trường hợp đóng do AI gắn nhãn sai vẫn có nhãn riêng và thao

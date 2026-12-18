@@ -268,7 +268,6 @@ try {
   await save.click();
   await page.getByText('Nhập kết quả xử lý trước khi hoàn tất ticket.').waitFor();
   await page.getByLabel('Kết quả xử lý').fill('Đã vệ sinh lại');
-  await page.getByLabel('Xác nhận kết quả kiểm tra').fill('Quản lý kiểm tra thực tế, phòng sạch.');
   await save.press('Enter');
   await page.getByText('Đang xử lý → Đã xử lý', { exact: true }).waitFor();
   await page.getByLabel('Bình luận').fill('Đã kiểm tra lại phòng.');
