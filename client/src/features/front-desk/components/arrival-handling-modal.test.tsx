@@ -183,6 +183,16 @@ function groupPreview(checkedInLast = false): ArrivalHandling {
 }
 
 describe('xử lý khách chưa đến', () => {
+  it('keeps the no-show confirmation in the drawer footer while reviewing the decision', async () => {
+    await open();
+    const button = screen.getByRole('button', { name: 'Xác nhận không đến' });
+    expect(button.closest('.ant-drawer-footer')).not.toBeNull();
+    expect(button).toHaveProperty('disabled', true);
+    expect(
+      screen.getByText('Sau xác nhận: đóng quyền nhận phòng và giải phóng giữ chỗ'),
+    ).toBeTruthy();
+  });
+
   it('allows a legacy booking to be cancelled while a reschedule request is pending', async () => {
     vi.mocked(getArrivalHandling).mockResolvedValue({
       ...preview,

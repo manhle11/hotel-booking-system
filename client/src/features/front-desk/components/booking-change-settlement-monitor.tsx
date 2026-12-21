@@ -1,16 +1,6 @@
+import { FrontDeskDetailDrawer, BookingReference } from './front-desk-workspace';
 import { useQuery } from '@tanstack/react-query';
-import {
-  Alert,
-  Button,
-  Card,
-  Descriptions,
-  Input,
-  Modal,
-  Space,
-  Table,
-  Tag,
-  Typography,
-} from 'antd';
+import { Alert, Button, Card, Descriptions, Input, Space, Table, Tag, Typography } from 'antd';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -40,7 +30,7 @@ const refundLabels = {
   NOT_REQUIRED: ['Không có khoản hoàn', 'default'],
 };
 const stayLabels: Record<string, string> = {
-  CONFIRMED: 'Đã xác nhận',
+  CONFIRMED: 'Chờ nhận phòng',
   CANCELLED: 'Đã hủy',
   CHECKED_IN: 'Đang lưu trú',
   CHECKED_OUT: 'Đã trả phòng',
@@ -55,7 +45,7 @@ const refundStateLabels: Record<string, string> = {
   CANCELLED: 'Đã hủy khoản hoàn',
 };
 
-export function BookingChangeSettlementMonitor() {
+export function BookingChangeSettlementMonitor({ active = true }: { active?: boolean }) {
   const [keyword, setKeyword] = useState('');
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<string | null>(null);
@@ -63,15 +53,15 @@ export function BookingChangeSettlementMonitor() {
     queryKey: ['booking-change-settlements', keyword, page],
     queryFn: () => listBookingChangeSettlements(keyword, page),
     refetchInterval: 10000,
+    enabled: active,
   });
   return (
-    <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
-      <Typography.Paragraph type="secondary">
-        Theo dõi thu / hoàn hiện tại của booking hoặc toàn đơn đã đổi lịch. Mỗi đơn hiện một dòng
-        theo lần đổi đã áp dụng gần nhất; thanh toán và hoàn tiền được cập nhật từ giao dịch thực
-        tế.
-      </Typography.Paragraph>
-      <Space wrap>
+    <div className="front-desk-workspace">
+      <p className="front-desk-workspace__hint">
+        Thu / hoàn sau đổi lịch đã áp dụng. Mỗi đơn hiển thị một dòng; số tiền cập nhật từ giao dịch
+        thực tế.
+      </p>
+      <div className="front-desk-workspace__toolbar">
         <Input.Search
           aria-label="Tìm booking hoặc đơn đổi lịch"
           placeholder="Nhập mã booking hoặc mã đơn"
@@ -90,20 +80,23 @@ export function BookingChangeSettlementMonitor() {
         >
           Làm mới thu / hoàn
         </Button>
-      </Space>
+      </div>
       {query.isError && <Alert showIcon type="error" title={query.error.message} />}
       <Card>
         <Table<BookingChangeSettlement>
           rowKey="requestId"
           loading={query.isLoading}
           dataSource={query.data?.content ?? []}
-          scroll={{ x: 1400 }}
+          tableLayout="fixed"
+          scroll={{ x: 1090 }}
           locale={{ emptyText: 'Chưa có yêu cầu đổi lịch đã áp dụng' }}
           pagination={{
             current: page + 1,
             pageSize: 20,
             total: query.data?.totalElements ?? 0,
             showSizeChanger: false,
+            hideOnSinglePage: true,
+            showTotal: (total) => `Tổng ${total} kết quả`,
             onChange: (value) => setPage(value - 1),
           }}
           columns={[
@@ -112,7 +105,7 @@ export function BookingChangeSettlementMonitor() {
               width: 260,
               render: (_, row) => (
                 <Space orientation="vertical" size={0}>
-                  <Typography.Text strong>{row.orderCode ?? row.bookingCode}</Typography.Text>
+                  <BookingReference code={row.orderCode ?? row.bookingCode} />
                   <Typography.Text type="secondary">
                     {row.roomCount} phòng · Đổi lúc {formatHotelDateTime(row.appliedAt, row.zone)}
                   </Typography.Text>
@@ -121,12 +114,14 @@ export function BookingChangeSettlementMonitor() {
               ),
             },
             {
-              title: 'Tổng phải trả hiện tại',
+              title: 'Tổng phải trả',
+              width: 175,
               align: 'right',
               render: (_, row) => (row.needsReview ? 'Chờ đối soát' : money(row.obligationAmount)),
             },
             {
               title: 'Khách thanh toán',
+              width: 225,
               render: (_, row) => (
                 <Space orientation="vertical" size={4}>
                   <Tag color={collectionLabels[row.collectionStatus][1]}>
@@ -149,6 +144,7 @@ export function BookingChangeSettlementMonitor() {
             },
             {
               title: 'Khách sạn hoàn tiền',
+              width: 240,
               render: (_, row) => (
                 <Space orientation="vertical" size={4}>
                   <Tag color={refundLabels[row.refundStatus][1]}>
@@ -166,6 +162,8 @@ export function BookingChangeSettlementMonitor() {
             },
             {
               title: 'Thao tác',
+              fixed: 'right',
+              width: 190,
               render: (_, row) => (
                 <Button onClick={() => setSelected(row.requestId)}>Chi tiết thu / hoàn</Button>
               ),
@@ -174,7 +172,7 @@ export function BookingChangeSettlementMonitor() {
         />
       </Card>
       {selected && <SettlementDetail id={selected} onClose={() => setSelected(null)} />}
-    </Space>
+    </div>
   );
 }
 
@@ -188,13 +186,11 @@ function SettlementDetail({ id, onClose }: { id: string; onClose: () => void }) 
   });
   const data = query.data;
   return (
-    <Modal
+    <FrontDeskDetailDrawer
       open
-      width={1000}
       title="Giám sát thanh toán và hoàn tiền sau đổi lịch"
-      onCancel={onClose}
+      onClose={onClose}
       footer={<Button onClick={onClose}>Đóng</Button>}
-      styles={{ body: { maxHeight: '70dvh', overflowY: 'auto' } }}
     >
       <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
         <Button
@@ -388,6 +384,6 @@ function SettlementDetail({ id, onClose }: { id: string; onClose: () => void }) 
           </>
         )}
       </Space>
-    </Modal>
+    </FrontDeskDetailDrawer>
   );
 }

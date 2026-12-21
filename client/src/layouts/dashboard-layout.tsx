@@ -47,12 +47,12 @@ export function DashboardLayout() {
 
   const bookingItems: NavigationItem[] = canCreateBooking
     ? [
-        { key: ROUTE_PATHS.arrivals, label: 'Khách đến hôm nay' },
+        { key: ROUTE_PATHS.arrivals, label: 'Khách đến' },
         ...(hasRouteRole(roles, ROUTE_ROLES.reception)
           ? [{ key: ROUTE_PATHS.frontDeskCheckIn, label: 'Nhận phòng' }]
           : []),
-        { key: ROUTE_PATHS.departures, label: 'Khách trả phòng' },
-        { key: ROUTE_PATHS.bookingRequests, label: 'Yêu cầu hủy / đổi lịch' },
+        { key: ROUTE_PATHS.departures, label: 'Khách đang ở / Trả phòng' },
+        { key: ROUTE_PATHS.bookingRequests, label: 'Yêu cầu & quyết toán' },
       ]
     : [];
   const roomItems: NavigationItem[] = [

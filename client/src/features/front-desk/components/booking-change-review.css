@@ -1,8 +1,3 @@
-.booking-change-review {
-  top: 24px;
-  max-width: calc(100vw - 24px);
-}
-
 .booking-change-review__content,
 .booking-change-review__detail,
 .booking-change-review__field,
@@ -278,9 +273,6 @@
 }
 
 @media (max-width: 576px) {
-  .booking-change-review {
-    top: 12px;
-  }
   .booking-change-review__stay-grid {
     grid-template-columns: minmax(0, 1fr);
   }

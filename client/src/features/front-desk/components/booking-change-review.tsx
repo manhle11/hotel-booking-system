@@ -1,3 +1,4 @@
+import { FrontDeskDetailDrawer } from './front-desk-workspace';
 import { useQuery } from '@tanstack/react-query';
 import {
   Alert,
@@ -8,7 +9,6 @@ import {
   DatePicker,
   Input,
   InputNumber,
-  Modal,
   Space,
   Spin,
   Tag,
@@ -272,15 +272,15 @@ export function BookingChangeReview({
   );
 
   return (
-    <Modal
+    <FrontDeskDetailDrawer
       open
-      width={900}
       className="booking-change-review"
       title={cancellation ? 'Xem xét quyết toán hủy phòng' : 'Xem xét thay đổi kỳ lưu trú'}
-      styles={{ body: { maxHeight: 'calc(100dvh - 240px)', overflowY: 'auto', paddingRight: 8 } }}
-      onCancel={() => {
+      onClose={() => {
         if (!busy) onClose();
       }}
+      closable={!busy}
+      keyboard={!busy}
       mask={{ closable: !busy }}
       footer={
         <div className="booking-change-review__footer">
@@ -639,6 +639,6 @@ export function BookingChangeReview({
           </>
         )}
       </div>
-    </Modal>
+    </FrontDeskDetailDrawer>
   );
 }

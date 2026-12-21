@@ -28,15 +28,11 @@ import {
 } from '../components/arrival-handling-modal';
 import { getCheckInBookingContext } from '../../booking/api/booking-api';
 import { formatHotelDateTime, hotelToday, HOTEL_TIME_ZONE } from '../../../utils/hotel-time';
-import {
-  nextArrivalAction,
-  reasonLabels,
-  outcomeLabels,
-  channelLabels,
-} from '../arrival-presentation';
+import { nextArrivalAction, reasonLabels, outcomeLabels } from '../arrival-presentation';
+import { BookingReference, FrontDeskWorkspaceHeader } from '../components/front-desk-workspace';
 import './today-arrivals-page.css';
 
-const { Paragraph, Text, Title } = Typography;
+const { Text } = Typography;
 const PAGE_SIZE = 20;
 const statuses: Record<string, string> = {
   CONFIRMED: 'Chờ khách đến',
@@ -100,18 +96,11 @@ export function TodayArrivalsPage() {
     setPage(Math.max(0, arrivalsQuery.data.totalPages - 1));
   const columns: TableColumnsType<TodayArrival> = [
     {
-      title: 'Booking / khách',
+      title: 'Khách / đặt phòng',
       key: 'guest',
-      fixed: 'left',
-      width: 220,
+      width: 240,
       render: (_, b) => (
-        <Space orientation="vertical" size={0}>
-          <Text code>{b.bookingCode}</Text>
-          {b.orderCode && (
-            <Text type="secondary">
-              Đơn {b.orderCode} · phòng {b.orderRoomNumber ?? '—'}/{b.roomCount}
-            </Text>
-          )}
+        <div className="front-desk-cell">
           {b.primaryGuest ? (
             <>
               <Text strong>{b.primaryGuest.fullName}</Text>
@@ -124,84 +113,77 @@ export function TodayArrivalsPage() {
               Thiếu thông tin khách
             </Tag>
           )}
-        </Space>
+          <BookingReference code={b.bookingCode} />
+          {b.orderCode && (
+            <>
+              <BookingReference code={b.orderCode} />
+              <Text type="secondary">
+                Phòng {b.orderRoomNumber ?? '—'}/{b.roomCount}
+              </Text>
+            </>
+          )}
+        </div>
       ),
     },
     {
       title: 'Phòng / kỳ ở',
       key: 'stay',
+      width: 210,
       render: (_, b) => (
-        <Space orientation="vertical" size={0}>
+        <div className="front-desk-cell">
           <Text strong>{b.roomType.name}</Text>
           <Text>Nhận: {dayjs(b.checkInDate).format('DD/MM/YYYY')}</Text>
           <Text>Trả: {dayjs(b.checkOutDate).format('DD/MM/YYYY')}</Text>
           <Text type="secondary">
             {b.adultCount} người lớn · {b.childCount} trẻ em
           </Text>
-        </Space>
+        </div>
       ),
     },
     {
-      title: 'Giờ khách hẹn',
-      key: 'eta',
-      render: (_, b) =>
-        b.progress?.expectedAt ? (
-          formatHotelDateTime(b.progress.expectedAt, b.zone)
-        ) : (
-          <Text type="secondary">Chưa có giờ hẹn</Text>
-        ),
-    },
-    {
-      title: 'Hạn tiếp nhận',
-      key: 'deadline',
-      render: (_, b) =>
-        b.progress ? (
-          <Space orientation="vertical" size={0}>
-            <Text>Trước {formatHotelDateTime(b.progress.receptionDeadline, b.zone)}</Text>
-            {b.progress.holdPending && <Tag color="orange">Chờ duyệt nhận sau hạn</Tag>}
-          </Space>
-        ) : (
-          '—'
-        ),
-    },
-    {
-      title: 'Liên hệ gần nhất',
-      key: 'contact',
-      render: (_, b) =>
-        b.progress?.lastContactAt ? (
-          <Space orientation="vertical" size={0}>
-            <Text>{formatHotelDateTime(b.progress.lastContactAt, b.zone)}</Text>
-            <Text>
-              {b.progress.lastContactChannel && channelLabels[b.progress.lastContactChannel]} ·{' '}
-              {b.progress.lastContactOutcome && outcomeLabels[b.progress.lastContactOutcome]}
-            </Text>
-            {b.progress.lastContactNote && (
-              <Text
-                type="secondary"
-                ellipsis
-                style={{ maxWidth: 220 }}
-                title={b.progress.lastContactNote}
-              >
-                {b.progress.lastContactNote}
-              </Text>
-            )}
-          </Space>
-        ) : (
-          <Text type="secondary">Chưa ghi nhận</Text>
-        ),
-    },
-    {
-      title: 'Tình trạng / việc tiếp theo',
-      key: 'action',
+      title: 'Theo dõi tiếp nhận',
+      key: 'tracking',
+      width: 250,
       render: (_, b) => (
-        <Space orientation="vertical" size={4}>
+        <div className="front-desk-cell">
+          {b.progress?.expectedAt ? (
+            <Text>Hẹn: {formatHotelDateTime(b.progress.expectedAt, b.zone)}</Text>
+          ) : (
+            <Text type="secondary">Chưa có giờ hẹn</Text>
+          )}
+          {b.progress && (
+            <Text>Hạn: {formatHotelDateTime(b.progress.receptionDeadline, b.zone)}</Text>
+          )}
+          {b.progress?.lastContactAt ? (
+            <Text type="secondary" title={b.progress.lastContactNote ?? undefined}>
+              Liên hệ: {formatHotelDateTime(b.progress.lastContactAt, b.zone)}
+              {b.progress.lastContactOutcome &&
+                ` · ${outcomeLabels[b.progress.lastContactOutcome]}`}
+            </Text>
+          ) : (
+            <Text type="secondary">Chưa ghi nhận liên hệ</Text>
+          )}
+          {view === 'resolved' && b.resolvedAt && (
+            <Text type="secondary">
+              <span>Thời điểm xử lý</span>: <span>{formatHotelDateTime(b.resolvedAt, b.zone)}</span>
+            </Text>
+          )}
+        </div>
+      ),
+    },
+    {
+      title: 'Trạng thái / cần làm',
+      key: 'action',
+      width: 210,
+      render: (_, b) => (
+        <div className="front-desk-cell" title={nextArrivalAction(b.progress)}>
           <Tag
             color={
-              b.progress?.group === 'ACTION_REQUIRED'
-                ? 'orange'
-                : b.progress?.group === 'RESOLVED'
+              b.bookingStatus === 'CONFIRMED'
+                ? 'blue'
+                : b.bookingStatus === 'CHECKED_IN' || b.bookingStatus === 'CHECKED_OUT'
                   ? 'green'
-                  : 'blue'
+                  : 'default'
             }
           >
             {statuses[b.bookingStatus] ?? b.bookingStatus}
@@ -211,8 +193,13 @@ export function TodayArrivalsPage() {
               {reasonLabels[r]}
             </Text>
           ))}
-          <Text>{nextArrivalAction(b.progress)}</Text>
-        </Space>
+          {b.progress?.holdPending && !b.progress.reasons.includes('HOLD_REQUEST') && (
+            <Tag color="orange">Chờ duyệt nhận sau hạn</Tag>
+          )}
+          {!b.progress?.reasons.length && (
+            <Text type="secondary">{nextArrivalAction(b.progress)}</Text>
+          )}
+        </div>
       ),
     },
     {
@@ -221,7 +208,7 @@ export function TodayArrivalsPage() {
       fixed: 'right',
       width: 150,
       render: (_, b) => (
-        <Space wrap>
+        <Space orientation="vertical" size={8}>
           {canCheckIn && b.progress?.canReceive && (
             <Link to={`/front-desk/check-in?bookingCode=${encodeURIComponent(b.bookingCode)}`}>
               <Button type="primary">Nhận phòng</Button>
@@ -234,39 +221,30 @@ export function TodayArrivalsPage() {
       ),
     },
   ];
-  if (view === 'resolved')
-    columns.splice(2, 0, {
-      title: 'Thời điểm xử lý',
-      key: 'resolvedAt',
-      width: 180,
-      render: (_, b) => (b.resolvedAt ? formatHotelDateTime(b.resolvedAt, b.zone) : '—'),
-    });
   return (
-    <main className="today-arrivals-page">
-      <div className="today-arrivals-page__header">
-        <div>
-          <Title level={2}>Theo dõi khách đến</Title>
-          <Paragraph type="secondary">
-            Giờ khách hẹn để theo dõi liên hệ; hạn tiếp nhận quyết định quyền nhận phòng. Ưu tiên
-            các booking trong nhóm cần xử lý.
-          </Paragraph>
-        </div>
-        <Button
-          icon={<ReloadOutlined />}
-          loading={arrivalsQuery.isFetching}
-          onClick={() => void arrivalsQuery.refetch()}
-        >
-          Làm mới
-        </Button>
-      </div>
-      <Input.Search
-        aria-label="Tra cứu xử lý khách chưa đến theo mã booking"
-        placeholder="Tra cứu mã booking, kể cả booking đã xử lý"
-        enterButton="Tra cứu xử lý"
-        loading={lookupBusy}
-        onSearch={(code) => void lookup(code)}
-        style={{ marginBottom: 16 }}
+    <main className="front-desk-workspace today-arrivals-page">
+      <FrontDeskWorkspaceHeader
+        title="Theo dõi khách đến"
+        description="Theo dõi giờ hẹn, tiếp nhận khách và xử lý các trường hợp chưa đến."
+        action={
+          <Button
+            icon={<ReloadOutlined />}
+            loading={arrivalsQuery.isFetching}
+            onClick={() => void arrivalsQuery.refetch()}
+          >
+            Làm mới
+          </Button>
+        }
       />
+      <div className="front-desk-workspace__toolbar">
+        <Input.Search
+          aria-label="Tra cứu xử lý khách chưa đến theo mã booking"
+          placeholder="Tra cứu mã booking, kể cả booking đã xử lý"
+          enterButton="Tra cứu xử lý"
+          loading={lookupBusy}
+          onSearch={(code) => void lookup(code)}
+        />
+      </div>
       {lookupError && <Alert type="error" title={lookupError} />}
       <Tabs
         activeKey={view}
@@ -276,16 +254,16 @@ export function TodayArrivalsPage() {
           setReason(undefined);
         }}
         items={[
-          { key: 'waiting', label: 'Chờ nhận phòng' },
           { key: 'action', label: 'Cần xử lý' },
+          { key: 'waiting', label: 'Chờ nhận phòng' },
           { key: 'resolved', label: 'Đã xử lý' },
         ]}
       />
-      <Paragraph type="secondary">
+      <p className="front-desk-workspace__hint">
         {view === 'resolved'
           ? 'Tra cứu theo ngày nhận phòng, đóng không đến hoặc hủy booking, theo giờ khách sạn. Kết quả mới nhất hiển thị trước.'
           : 'Bao gồm khách đến hôm nay, booking chưa đến từ ngày trước và các yêu cầu đang chờ duyệt.'}
-      </Paragraph>
+      </p>
       {view === 'resolved' && (
         <Space wrap>
           <Text strong>Ngày xử lý:</Text>
@@ -318,7 +296,7 @@ export function TodayArrivalsPage() {
         <Select
           aria-label="Lý do cần xử lý"
           value={reason ?? 'ALL'}
-          style={{ width: 300, marginBottom: 16 }}
+          style={{ width: 260 }}
           onChange={(value) => {
             setReason(value === 'ALL' ? undefined : (value as ArrivalReason));
             setPage(0);
@@ -369,7 +347,8 @@ export function TodayArrivalsPage() {
               hideOnSinglePage: true,
               onChange: (next) => setPage(next - 1),
             }}
-            scroll={{ x: 1400 }}
+            tableLayout="fixed"
+            scroll={{ x: 1060 }}
           />
         )}
       </Card>

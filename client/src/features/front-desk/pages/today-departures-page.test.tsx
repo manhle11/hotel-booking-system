@@ -1,8 +1,11 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render as baseRender, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import dayjs from 'dayjs';
+import { MemoryRouter } from 'react-router-dom';
+import type { ReactElement } from 'react';
+const render = (ui: ReactElement) => baseRender(ui, { wrapper: MemoryRouter });
 import '../../../utils/hotel-time';
 
 vi.mock('../../../hooks/use-stay-policy', async () => {
@@ -156,6 +159,9 @@ describe('TodayDeparturesPage', () => {
 
     render(<TodayDeparturesPage />);
 
+    expect(screen.getByRole('heading', { name: 'Khách đang ở / Trả phòng' })).not.toBeNull();
+    expect(screen.getByText('Tổng đặt phòng đang lưu trú')).not.toBeNull();
+    expect(screen.getByText(/bao gồm cả khách chưa đến ngày trả phòng/)).not.toBeNull();
     expect(screen.getByText('HAN-20260819-001')).not.toBeNull();
     expect(screen.getByText('Nguyễn Văn A')).not.toBeNull();
     expect(screen.getByText('Đang lưu trú')).not.toBeNull();
@@ -170,7 +176,7 @@ describe('TodayDeparturesPage', () => {
     render(<TodayDeparturesPage />);
 
     expect(screen.getByText('Không thể tải danh sách khách đang lưu trú')).not.toBeNull();
-    expect(screen.queryByText('Hiện chưa có khách đang lưu trú')).toBeNull();
+    expect(screen.queryByText('Chưa có khách đang ở để xử lý trả phòng.')).toBeNull();
     expect(document.querySelector('.ant-table-wrapper')).toBeNull();
   });
 

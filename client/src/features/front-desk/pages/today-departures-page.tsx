@@ -1,26 +1,16 @@
 import { useTableSorting } from '../../../hooks/use-table-sorting';
-import {
-  CalendarOutlined,
-  CheckCircleOutlined,
-  DollarOutlined,
-  PhoneOutlined,
-  ReloadOutlined,
-  TeamOutlined,
-} from '@ant-design/icons';
+import { CheckCircleOutlined, PhoneOutlined, ReloadOutlined } from '@ant-design/icons';
 import {
   Alert,
   App,
   Button,
   Card,
-  Col,
   Empty,
   DatePicker,
   Descriptions,
   Form,
   Input,
   InputNumber,
-  Modal,
-  Row,
   Space,
   Statistic,
   Table,
@@ -42,10 +32,15 @@ import { RefundInformationForm } from '../../payment/components/refund-informati
 import type { RefundInformation } from '../../payment/types/refund';
 import { getCheckOutErrorMessage } from '../utils/check-out-error-mapper';
 import { ApiClientError } from '../../../types/api';
+import {
+  BookingReference,
+  FrontDeskWorkspaceHeader,
+  FrontDeskDetailDrawer,
+} from '../components/front-desk-workspace';
 import './today-departures-page.css';
 import { useStayPolicy } from '../../../hooks/use-stay-policy';
 
-const { Paragraph, Text, Title } = Typography;
+const { Paragraph, Text } = Typography;
 const MAX_CHECKOUT_AMOUNT = 9_999_999_999;
 
 const PAGE_SIZE = 20;
@@ -231,58 +226,31 @@ export function TodayDeparturesPage() {
 
   const columns: TableColumnsType<TodayDeparture> = [
     {
-      title: 'Mã đặt phòng',
-      ...sorting.column('bookingCode'),
-      dataIndex: 'bookingCode',
-      fixed: 'left',
-      width: 150,
-      render: (value: string) => <Text code>{value}</Text>,
-    },
-    {
-      title: 'Khách chính',
+      title: 'Khách / đặt phòng',
       ...sorting.column('guestName'),
-      width: 190,
-      render: (_, departure) => (
-        <Space className="today-departures-page__cell-stack" orientation="vertical" size={2}>
-          <Text strong>{departure.guestName}</Text>
+      width: 240,
+      render: (_, d) => (
+        <div className="front-desk-cell">
+          <Text strong>{d.guestName}</Text>
           <Text type="secondary">
-            <PhoneOutlined /> {departure.guestPhone ?? 'Chưa cập nhật số điện thoại'}
+            <PhoneOutlined /> {d.guestPhone ?? 'Chưa cập nhật số điện thoại'}
           </Text>
-        </Space>
+          <BookingReference code={d.bookingCode} />
+        </div>
       ),
     },
     {
-      title: 'Hạng phòng',
-      ...sorting.column('roomTypeName'),
-      dataIndex: 'roomTypeName',
-      width: 170,
-      render: (value: string) => <Text>{value}</Text>,
-    },
-    {
-      title: 'Lưu trú',
+      title: 'Phòng / kỳ ở',
       ...sorting.column('stay'),
-      width: 170,
-      render: (_, departure) => (
-        <Space className="today-departures-page__cell-stack" orientation="vertical" size={2}>
-          <Text>{formatDate(departure.checkInDate)}</Text>
-          <Text type="secondary">Trả phòng: {formatDate(departure.checkOutDate)}</Text>
-        </Space>
-      ),
-    },
-    {
-      title: 'Số khách',
-      ...sorting.column('guests'),
-      width: 150,
-      render: (_, departure) => (
-        <div className="today-departures-page__guest-count">
-          <span>
-            <TeamOutlined /> {departure.adults} người lớn
-          </span>
-          {departure.children > 0 && (
-            <span className="today-departures-page__guest-count-children">
-              {departure.children} trẻ em
-            </span>
-          )}
+      width: 230,
+      render: (_, d) => (
+        <div className="front-desk-cell">
+          <Text strong>{d.roomTypeName}</Text>
+          <Text>{formatDate(d.checkInDate)}</Text>
+          <Text type="secondary">Trả phòng: {formatDate(d.checkOutDate)}</Text>
+          <Text type="secondary">
+            {d.adults} người lớn{d.children > 0 ? ` · ${d.children} trẻ em` : ''}
+          </Text>
         </div>
       ),
     },
@@ -298,43 +266,30 @@ export function TodayDeparturesPage() {
         ),
     },
     {
-      title: 'Tổng tiền',
-      ...sorting.column('totalAmount'),
-      dataIndex: 'totalAmount',
-      align: 'right',
-      width: 145,
-      className: 'today-departures-page__money-cell',
-      render: (value: number) => money.format(value),
-    },
-    {
-      title: 'Đã thanh toán',
-      ...sorting.column('paidAmount'),
-      dataIndex: 'paidAmount',
-      align: 'right',
-      width: 155,
-      className: 'today-departures-page__money-cell',
-      render: (value: number) => <Text type="success">{money.format(value)}</Text>,
-    },
-    {
-      title: 'Còn phải thu',
+      title: 'Thanh toán',
       ...sorting.column('outstandingAmount'),
-      dataIndex: 'outstandingAmount',
       align: 'right',
-      width: 165,
-      className: 'today-departures-page__money-cell',
-      render: (value: number) =>
-        value > 0 ? (
-          <Text type="danger">{money.format(value)}</Text>
-        ) : (
-          <Tag color="success">Đã đủ</Tag>
-        ),
+      width: 235,
+      render: (_, d) => (
+        <div className="front-desk-cell front-desk-money">
+          <Text>Tổng: {money.format(d.totalAmount)}</Text>
+          <Text type="secondary">Đã thu: {money.format(d.paidAmount)}</Text>
+          {d.outstandingAmount > 0 ? (
+            <Text type="danger">Còn thu: {money.format(d.outstandingAmount)}</Text>
+          ) : (
+            <span>
+              <Tag color="success">Đã đủ</Tag>
+            </span>
+          )}
+        </div>
+      ),
     },
     {
       title: 'Thao tác',
       key: 'actions',
       align: 'right',
       fixed: 'right',
-      width: 155,
+      width: 180,
       render: (_, departure) => (
         <Space orientation="vertical" size={4} align="end">
           <Button
@@ -371,58 +326,38 @@ export function TodayDeparturesPage() {
   ];
 
   return (
-    <div className="today-departures-page">
-      <div className="today-departures-page__header">
-        <div>
-          <Text className="today-departures-page__eyebrow">VẬN HÀNH LỄ TÂN</Text>
-          <Title level={2}>Khách đang lưu trú</Title>
-          <Paragraph type="secondary">
-            Theo dõi toàn bộ khách đang ở, trả phòng đúng hạn hoặc xử lý trả phòng sớm tính đến ngày{' '}
+    <div className="front-desk-workspace today-departures-page">
+      <FrontDeskWorkspaceHeader
+        title="Khách đang ở / Trả phòng"
+        description={
+          <>
+            Theo dõi khách đã nhận phòng và chưa trả, bao gồm cả khách chưa đến ngày trả phòng. Ngày{' '}
             {todayAtHotel.format('DD/MM/YYYY')}.
-          </Paragraph>
-        </div>
-        <Button
-          icon={<ReloadOutlined />}
-          loading={departuresQuery.isFetching}
-          onClick={() => void departuresQuery.refetch()}
-        >
-          Làm mới
-        </Button>
+          </>
+        }
+        action={
+          <Button
+            icon={<ReloadOutlined />}
+            loading={departuresQuery.isFetching}
+            onClick={() => void departuresQuery.refetch()}
+          >
+            Làm mới
+          </Button>
+        }
+      />
+      <div className="front-desk-stats">
+        <Statistic
+          title="Tổng đặt phòng đang lưu trú"
+          value={departuresQuery.data?.totalElements ?? 0}
+          suffix="lượt đặt phòng"
+        />
+        <Statistic title="Đang hiển thị" value={departures.length} suffix="lượt đặt phòng" />
+        <Statistic
+          title="Còn phải thu trên trang"
+          value={outstandingOnPage}
+          formatter={(value) => money.format(Number(value))}
+        />
       </div>
-
-      <Row gutter={[16, 16]} className="today-departures-page__summary">
-        <Col xs={24} md={8}>
-          <Card>
-            <Statistic
-              title="Tổng khách đang lưu trú"
-              value={departuresQuery.data?.totalElements ?? 0}
-              suffix="lượt đặt phòng"
-              prefix={<CalendarOutlined />}
-            />
-          </Card>
-        </Col>
-        <Col xs={24} md={8}>
-          <Card>
-            <Statistic
-              title="Đang hiển thị"
-              value={departures.length}
-              suffix="khách"
-              prefix={<TeamOutlined />}
-            />
-          </Card>
-        </Col>
-        <Col xs={24} md={8}>
-          <Card>
-            <Statistic
-              title="Còn phải thu trên trang"
-              value={outstandingOnPage}
-              formatter={(value) => money.format(Number(value))}
-              prefix={<DollarOutlined />}
-              styles={outstandingOnPage > 0 ? { content: { color: '#c2410c' } } : undefined}
-            />
-          </Card>
-        </Col>
-      </Row>
 
       {departuresQuery.isError && (
         <Alert
@@ -448,7 +383,14 @@ export function TodayDeparturesPage() {
               emptyText: (
                 <Empty
                   image={Empty.PRESENTED_IMAGE_SIMPLE}
-                  description="Hiện chưa có khách đang lưu trú"
+                  description={
+                    <Space orientation="vertical" size={4}>
+                      <Text>Chưa có khách đang ở để xử lý trả phòng.</Text>
+                      <Text type="secondary">
+                        Khách sẽ xuất hiện tại đây sau khi hoàn tất nhận phòng.
+                      </Text>
+                    </Space>
+                  }
                 />
               ),
             }}
@@ -460,37 +402,47 @@ export function TodayDeparturesPage() {
               showTotal: (total) => `Tổng ${total} lượt đặt phòng`,
               onChange: (nextPage) => setPage(nextPage - 1),
             }}
-            scroll={{ x: 1440 }}
+            tableLayout="fixed"
+            scroll={{ x: 1030 }}
           />
         </Card>
       )}
 
-      <Modal
+      <FrontDeskDetailDrawer
         title={selectedIsEarly ? 'Xác nhận trả phòng sớm' : 'Xác nhận trả phòng'}
         open={selectedDeparture !== null}
-        okText={selectedIsEarly ? 'Xác nhận và tạo hoàn tiền' : 'Xác nhận trả phòng'}
-        cancelText="Hủy"
         closable={!submitting}
         mask={{ closable: !submitting }}
         keyboard={!submitting}
-        cancelButtonProps={{ disabled: submitting }}
         destroyOnHidden
-        confirmLoading={checkOutMutation.isPending || earlyCheckoutMutation.isPending}
-        okButtonProps={{
-          disabled: selectedIsEarly
-            ? earlyCheckoutQuote.isLoading ||
-              earlyCheckoutQuote.isError ||
-              earlyCollectionInvalid ||
-              Boolean(
-                adjustedEarlyRefund > 0 &&
-                (!refundInformation.bankName.trim() ||
-                  !refundInformation.accountHolderName.trim() ||
-                  refundInformation.accountNumber.trim().length < 4),
-              )
-            : finalOutstandingAmount > 0 || overCollection,
-        }}
-        onCancel={closeCheckOutModal}
-        onOk={() => void (selectedIsEarly ? submitEarlyCheckout() : submitCheckOut())}
+        onClose={closeCheckOutModal}
+        footer={
+          <div className="front-desk-detail__footer">
+            <Button disabled={submitting} onClick={closeCheckOutModal}>
+              Hủy
+            </Button>
+            <Button
+              type="primary"
+              loading={checkOutMutation.isPending || earlyCheckoutMutation.isPending}
+              disabled={
+                selectedIsEarly
+                  ? earlyCheckoutQuote.isLoading ||
+                    earlyCheckoutQuote.isError ||
+                    earlyCollectionInvalid ||
+                    Boolean(
+                      adjustedEarlyRefund > 0 &&
+                      (!refundInformation.bankName.trim() ||
+                        !refundInformation.accountHolderName.trim() ||
+                        refundInformation.accountNumber.trim().length < 4),
+                    )
+                  : finalOutstandingAmount > 0 || overCollection
+              }
+              onClick={() => void (selectedIsEarly ? submitEarlyCheckout() : submitCheckOut())}
+            >
+              {selectedIsEarly ? 'Xác nhận và tạo hoàn tiền' : 'Xác nhận trả phòng'}
+            </Button>
+          </div>
+        }
       >
         {selectedDeparture && (
           <Space className="today-departures-page__checkout-modal" orientation="vertical" size={12}>
@@ -718,7 +670,7 @@ export function TodayDeparturesPage() {
             </Form>
           </Space>
         )}
-      </Modal>
+      </FrontDeskDetailDrawer>
     </div>
   );
 }

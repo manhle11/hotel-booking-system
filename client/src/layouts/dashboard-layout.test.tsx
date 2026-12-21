@@ -125,9 +125,9 @@ describe('DashboardLayout role menu', () => {
     for (const label of [
       'Tổng quan',
       'Tạo đặt phòng',
-      'Khách đến hôm nay',
+      'Khách đến',
       'Nhận phòng',
-      'Khách trả phòng',
+      'Khách đang ở / Trả phòng',
       'Phòng cần dọn',
       'Danh sách phòng',
       'Hạng phòng',
@@ -176,14 +176,14 @@ describe('DashboardLayout role menu', () => {
       renderLayout([role]);
       openGroup('Đặt phòng');
 
-      expect(screen.getByText('Khách đến hôm nay')).not.toBeNull();
+      expect(screen.getByText('Khách đến')).not.toBeNull();
     },
   );
 
   it('hides today arrivals from housekeeper', () => {
     renderLayout([USER_ROLES.housekeeper]);
 
-    expect(screen.queryByText('Khách đến hôm nay')).toBeNull();
+    expect(screen.queryByText('Khách đến')).toBeNull();
     expect(screen.queryByText('Tạo đặt phòng')).toBeNull();
   });
 
@@ -221,13 +221,13 @@ describe('DashboardLayout role menu', () => {
     renderLayout([USER_ROLES.receptionist]);
     openGroup('Đặt phòng');
 
-    expect(screen.getByText('Khách trả phòng')).not.toBeNull();
+    expect(screen.getByText('Khách đang ở / Trả phòng')).not.toBeNull();
   });
 
   it('hides today departures from a housekeeper', () => {
     renderLayout([USER_ROLES.housekeeper]);
 
-    expect(screen.queryByText('Khách trả phòng')).toBeNull();
+    expect(screen.queryByText('Khách đang ở / Trả phòng')).toBeNull();
   });
 
   it('shows add-on management to manager only', () => {
@@ -287,12 +287,12 @@ describe('DashboardLayout role menu', () => {
     openGroup('Đặt phòng');
     openGroup('Danh mục & giá');
     openGroup('Thanh toán');
-    expect(screen.getByRole('menuitem', { name: 'Khách đến hôm nay' })).toBeVisible();
+    expect(screen.getByRole('menuitem', { name: 'Khách đến' })).toBeVisible();
     expect(screen.getByRole('menuitem', { name: 'Hạng phòng' })).toBeVisible();
     expect(screen.getByRole('menuitem', { name: 'Yêu cầu hoàn tiền' })).toBeVisible();
     openGroup('Danh mục & giá');
     expect(screen.queryByRole('menuitem', { name: 'Hạng phòng' })).not.toBeInTheDocument();
-    expect(screen.getByRole('menuitem', { name: 'Khách đến hôm nay' })).toBeVisible();
+    expect(screen.getByRole('menuitem', { name: 'Khách đến' })).toBeVisible();
     expect(screen.getByRole('menuitem', { name: 'Yêu cầu hoàn tiền' })).toBeVisible();
   });
 
@@ -344,12 +344,12 @@ describe('DashboardLayout role menu', () => {
     openGroup('Danh mục & giá');
     first.unmount();
     const second = renderLayout([USER_ROLES.manager]);
-    expect(screen.getByRole('link', { name: 'Khách đến hôm nay' })).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Khách đến' })).toBeVisible();
     expect(screen.getByRole('link', { name: 'Hạng phòng' })).toBeVisible();
     openGroup('Đặt phòng');
     second.unmount();
     renderLayout([USER_ROLES.manager]);
-    expect(screen.queryByRole('link', { name: 'Khách đến hôm nay' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Khách đến' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Hạng phòng' })).toBeVisible();
   });
 
@@ -359,7 +359,7 @@ describe('DashboardLayout role menu', () => {
     openGroup('Danh mục & giá');
     fireEvent.click(screen.getByRole('button', { name: 'Thu gọn menu' }));
     fireEvent.click(screen.getByRole('button', { name: 'Mở menu' }));
-    for (const label of ['Khách đến hôm nay', 'Hạng phòng', 'Yêu cầu hoàn tiền']) {
+    for (const label of ['Khách đến', 'Hạng phòng', 'Yêu cầu hoàn tiền']) {
       expect(screen.getByRole('link', { name: label })).toBeVisible();
     }
   });
@@ -371,7 +371,7 @@ describe('DashboardLayout role menu', () => {
       JSON.stringify(['bookings', 'removed', '/secret', 123, 'bookings']),
     );
     renderLayout([USER_ROLES.manager], undefined, '/maintenance');
-    expect(screen.getByRole('link', { name: 'Khách đến hôm nay' })).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Khách đến' })).toBeVisible();
     expect(screen.getByRole('link', { name: 'Bảo trì' })).toBeVisible();
     expect(JSON.parse(window.localStorage.getItem(key)!)).toEqual(['bookings', 'room-operations']);
   });
@@ -404,7 +404,7 @@ describe('DashboardLayout role menu', () => {
     renderLayout([USER_ROLES.manager]);
     openGroup('Đặt phòng');
     openGroup('Danh mục & giá');
-    expect(screen.getByRole('link', { name: 'Khách đến hôm nay' })).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Khách đến' })).toBeVisible();
     fireEvent.click(screen.getByRole('link', { name: 'Hạng phòng' }));
     expect(screen.getByTestId('current-path')).toHaveTextContent('/management/room-types');
   });

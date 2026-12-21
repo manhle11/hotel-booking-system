@@ -1,3 +1,4 @@
+import { FrontDeskDetailDrawer } from './front-desk-workspace';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Alert,
@@ -9,7 +10,6 @@ import {
   Descriptions,
   Input,
   InputNumber,
-  Modal,
   Radio,
   Select,
   Space,
@@ -301,16 +301,168 @@ export function ArrivalHandlingModal({
       <Typography.Text type="secondary">Giờ khách sạn · {data?.zone}</Typography.Text>
     </>
   );
+  const actionButtons = data
+    ? {
+        estimate: (
+          <Button
+            type="primary"
+            disabled={disabled || !expected}
+            onClick={() =>
+              void act(
+                () =>
+                  updateArrivalEstimate(
+                    arrival.bookingCode,
+                    iso(expected!),
+                    note.trim(),
+                    ...scopeArgs,
+                  ),
+                'Đã cập nhật giờ khách hẹn đến.',
+              )
+            }
+          >
+            Lưu giờ đến
+          </Button>
+        ),
+        contact:
+          outcome === 'CANCELLATION' || outcome === 'RESCHEDULE' ? null : (
+            <Button
+              type="primary"
+              disabled={disabled || !outcome}
+              onClick={() =>
+                void act(
+                  () =>
+                    recordContactResult(arrival.bookingCode, {
+                      channel,
+                      outcome: outcome!,
+                      note: note.trim(),
+                      ...scopeBody,
+                    }),
+                  'Đã ghi nhận liên hệ.',
+                )
+              }
+            >
+              Lưu liên hệ
+            </Button>
+          ),
+        'request-hold': (
+          <Button
+            type="primary"
+            disabled={disabled || !expected || !until || !note.trim()}
+            onClick={() =>
+              void act(
+                () =>
+                  holdArrival(
+                    arrival.bookingCode,
+                    iso(until!),
+                    note.trim(),
+                    iso(expected!),
+                    ...scopeArgs,
+                  ),
+                manager ? 'Đã chấp thuận nhận sau hạn.' : 'Đã gửi đề nghị quản lý duyệt.',
+              )
+            }
+          >
+            {manager ? 'Chấp thuận nhận muộn' : 'Gửi đề nghị quản lý'}
+          </Button>
+        ),
+        'decide-hold': (
+          <Space wrap>
+            <Button
+              danger
+              disabled={disabled || !note.trim()}
+              onClick={() =>
+                void act(
+                  () =>
+                    decideArrivalHold(arrival.bookingCode, {
+                      requestedUntil: data.holdRequestedUntil!,
+                      approve: false,
+                      note: note.trim(),
+                      ...scopeBody,
+                    }),
+                  'Đã từ chối đề nghị; hạn tiếp nhận cũ giữ nguyên.',
+                )
+              }
+            >
+              Từ chối nhận sau hạn
+            </Button>
+            <Button
+              type="primary"
+              disabled={
+                disabled || !note.trim() || !dayjs(data.holdRequestedUntil).isAfter(data.serverNow)
+              }
+              onClick={() =>
+                void act(
+                  () =>
+                    decideArrivalHold(arrival.bookingCode, {
+                      requestedUntil: data.holdRequestedUntil!,
+                      approve: true,
+                      note: note.trim(),
+                      ...scopeBody,
+                    }),
+                  'Đã chấp thuận nhận muộn.',
+                )
+              }
+            >
+              Duyệt nhận muộn
+            </Button>
+          </Space>
+        ),
+        release: (
+          <Button
+            danger
+            disabled={disabled || !note.trim()}
+            onClick={() =>
+              void act(
+                () => releaseArrivalHold(arrival.bookingCode, note.trim(), ...scopeArgs),
+                'Đã kết thúc ngoại lệ nhận muộn.',
+              )
+            }
+          >
+            Xác nhận kết thúc ngoại lệ
+          </Button>
+        ),
+        settlement: (
+          <Button
+            danger
+            type="primary"
+            disabled={
+              disabled ||
+              !data.canMarkNoShow ||
+              !!pending ||
+              !!progress?.changeRequestId ||
+              (data.legacyPolicy && !manager) ||
+              !validFee ||
+              (needsFeeReason && !reason.trim()) ||
+              !note.trim() ||
+              !outcome
+            }
+            onClick={() =>
+              void act(
+                () =>
+                  markNoShow(arrival.bookingCode, {
+                    previewToken: data.previewToken,
+                    feeAmount: chosenFee!,
+                    reason: needsFeeReason ? reason.trim() : note.trim(),
+                    contactNote: note.trim(),
+                    channel,
+                    outcome: outcome!,
+                  }),
+                'Đã đóng booking không đến và ghi quyết toán.',
+              )
+            }
+          >
+            Xác nhận không đến
+          </Button>
+        ),
+      }
+    : null;
   const replacement = `/bookings/new?roomTypeId=${encodeURIComponent(arrival.roomType.id)}&checkIn=${data ? dayjs(data.serverNow).tz(data.zone).format('YYYY-MM-DD') : ''}&checkOut=${data ? dayjs(data.serverNow).tz(data.zone).add(1, 'day').format('YYYY-MM-DD') : ''}&adults=${arrival.adultCount}&children=${arrival.childCount}&replacementFor=${encodeURIComponent(arrival.bookingCode)}`;
   return (
-    <Modal
+    <FrontDeskDetailDrawer
       open
-      centered
-      styles={{ body: { maxHeight: 'calc(100dvh - 220px)', overflowY: 'auto' } }}
-      width={760}
       title={`${titles[action]} · ${arrival.bookingCode}`}
       footer={
-        <Space>
+        <Space wrap>
           {action !== 'summary' && (
             <Button disabled={busy || uncertain} onClick={() => begin('summary')}>
               Quay lại thông tin khách
@@ -319,11 +471,14 @@ export function ArrivalHandlingModal({
           <Button disabled={busy} onClick={onClose}>
             Đóng
           </Button>
+          {action !== 'summary' && actionButtons?.[action]}
         </Space>
       }
-      onCancel={() => {
+      onClose={() => {
         if (!busy) onClose();
       }}
+      closable={!busy}
+      keyboard={!busy}
       mask={{ closable: !busy }}
     >
       <Space
@@ -331,6 +486,16 @@ export function ArrivalHandlingModal({
         size={action === 'settlement' ? 'small' : 'middle'}
         style={{ width: '100%' }}
       >
+        {action !== 'summary' && (
+          <div className="front-desk-cell">
+            <Typography.Text strong>
+              {arrival.primaryGuest?.fullName ?? 'Chưa có thông tin khách'}
+            </Typography.Text>
+            <Typography.Text type="secondary">
+              {arrival.roomType.name} · {arrival.adultCount} người lớn · {arrival.childCount} trẻ em
+            </Typography.Text>
+          </div>
+        )}
         {query.isLoading && <Spin />}
         {(query.isError || failure) && (
           <Alert type="error" title={failure ?? query.error?.message} />
@@ -539,6 +704,7 @@ export function ArrivalHandlingModal({
                         }
                       />
                     ) : null}
+                    <div className="front-desk-detail__section">Tiếp nhận & liên hệ</div>
                     <Space wrap>
                       <Button disabled={disabled} onClick={() => begin('estimate')}>
                         Cập nhật giờ đến
@@ -579,6 +745,7 @@ export function ArrivalHandlingModal({
                           </Button>
                         )}
                     </Space>
+                    <div className="front-desk-detail__section">Thay đổi đặt phòng</div>
                     <Space wrap>
                       <Button disabled={disabled} onClick={() => setChangeType('CANCELLATION')}>
                         Khách báo hủy
@@ -663,24 +830,7 @@ export function ArrivalHandlingModal({
                   disabled={disabled}
                   placeholder="Ghi chú (nếu có)"
                 />
-                <Button
-                  type="primary"
-                  disabled={disabled || !expected}
-                  onClick={() =>
-                    void act(
-                      () =>
-                        updateArrivalEstimate(
-                          arrival.bookingCode,
-                          iso(expected!),
-                          note.trim(),
-                          ...scopeArgs,
-                        ),
-                      'Đã cập nhật giờ khách hẹn đến.',
-                    )
-                  }
-                >
-                  Lưu giờ đến
-                </Button>
+
                 {expectedAfterDeadline && (
                   <Button disabled={disabled} onClick={() => setAction('request-hold')}>
                     Chuyển sang xin nhận sau hạn
@@ -705,26 +855,7 @@ export function ArrivalHandlingModal({
                       </Button>
                     }
                   />
-                ) : (
-                  <Button
-                    type="primary"
-                    disabled={disabled || !outcome}
-                    onClick={() =>
-                      void act(
-                        () =>
-                          recordContactResult(arrival.bookingCode, {
-                            channel,
-                            outcome: outcome!,
-                            note: note.trim(),
-                            ...scopeBody,
-                          }),
-                        'Đã ghi nhận liên hệ.',
-                      )
-                    }
-                  >
-                    Lưu liên hệ
-                  </Button>
-                )}
+                ) : null}
               </>
             ) : action === 'request-hold' ? (
               <>
@@ -744,25 +875,6 @@ export function ArrivalHandlingModal({
                   disabled={disabled}
                   placeholder="Lý do và nội dung đã trao đổi với khách"
                 />
-                <Button
-                  type="primary"
-                  disabled={disabled || !expected || !until || !note.trim()}
-                  onClick={() =>
-                    void act(
-                      () =>
-                        holdArrival(
-                          arrival.bookingCode,
-                          iso(until!),
-                          note.trim(),
-                          iso(expected!),
-                          ...scopeArgs,
-                        ),
-                      manager ? 'Đã chấp thuận nhận sau hạn.' : 'Đã gửi đề nghị quản lý duyệt.',
-                    )
-                  }
-                >
-                  {manager ? 'Chấp thuận nhận muộn' : 'Gửi đề nghị quản lý'}
-                </Button>
               </>
             ) : action === 'decide-hold' ? (
               <>
@@ -790,48 +902,6 @@ export function ArrivalHandlingModal({
                   disabled={disabled}
                   placeholder="Lý do chấp thuận hoặc từ chối"
                 />
-                <Space>
-                  <Button
-                    danger
-                    disabled={disabled || !note.trim()}
-                    onClick={() =>
-                      void act(
-                        () =>
-                          decideArrivalHold(arrival.bookingCode, {
-                            requestedUntil: data.holdRequestedUntil!,
-                            approve: false,
-                            note: note.trim(),
-                            ...scopeBody,
-                          }),
-                        'Đã từ chối đề nghị; hạn tiếp nhận cũ giữ nguyên.',
-                      )
-                    }
-                  >
-                    Từ chối nhận sau hạn
-                  </Button>
-                  <Button
-                    type="primary"
-                    disabled={
-                      disabled ||
-                      !note.trim() ||
-                      !dayjs(data.holdRequestedUntil).isAfter(data.serverNow)
-                    }
-                    onClick={() =>
-                      void act(
-                        () =>
-                          decideArrivalHold(arrival.bookingCode, {
-                            requestedUntil: data.holdRequestedUntil!,
-                            approve: true,
-                            note: note.trim(),
-                            ...scopeBody,
-                          }),
-                        'Đã chấp thuận nhận muộn.',
-                      )
-                    }
-                  >
-                    Duyệt nhận muộn
-                  </Button>
-                </Space>
               </>
             ) : action === 'release' ? (
               <>
@@ -848,18 +918,6 @@ export function ArrivalHandlingModal({
                   rows={2}
                   disabled={disabled}
                 />
-                <Button
-                  danger
-                  disabled={disabled || !note.trim()}
-                  onClick={() =>
-                    void act(
-                      () => releaseArrivalHold(arrival.bookingCode, note.trim(), ...scopeArgs),
-                      'Đã kết thúc ngoại lệ nhận muộn.',
-                    )
-                  }
-                >
-                  Xác nhận kết thúc ngoại lệ
-                </Button>
               </>
             ) : (
               <>
@@ -947,37 +1005,6 @@ export function ArrivalHandlingModal({
                   description="Ghi phí và tạo khoản hoàn cần xử lý riêng; chưa tự chuyển tiền hoàn cho khách."
                 />
                 {!data.canMarkNoShow && <Alert type="error" title={data.blockReason} />}
-                <Button
-                  danger
-                  type="primary"
-                  disabled={
-                    disabled ||
-                    !data.canMarkNoShow ||
-                    !!pending ||
-                    !!progress?.changeRequestId ||
-                    (data.legacyPolicy && !manager) ||
-                    !validFee ||
-                    (needsFeeReason && !reason.trim()) ||
-                    !note.trim() ||
-                    !outcome
-                  }
-                  onClick={() =>
-                    void act(
-                      () =>
-                        markNoShow(arrival.bookingCode, {
-                          previewToken: data.previewToken,
-                          feeAmount: chosenFee!,
-                          reason: needsFeeReason ? reason.trim() : note.trim(),
-                          contactNote: note.trim(),
-                          channel,
-                          outcome: outcome!,
-                        }),
-                      'Đã đóng booking không đến và ghi quyết toán.',
-                    )
-                  }
-                >
-                  Xác nhận không đến
-                </Button>
               </>
             )}
           </>
@@ -1004,6 +1031,6 @@ export function ArrivalHandlingModal({
           />
         )}
       </Space>
-    </Modal>
+    </FrontDeskDetailDrawer>
   );
 }
