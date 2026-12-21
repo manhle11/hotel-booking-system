@@ -129,6 +129,18 @@ function Detail({ data, scope }: { data: TicketDetail; scope: QualityScope }) {
       void client.invalidateQueries({ queryKey: ['quality', 'ticket', ticket.id] });
     },
   });
+  const reopen = useMutation({
+    mutationFn: () =>
+      qualityOperations.patchTicket(ticket.id, { version: ticket.version, status: 'IN_PROGRESS' }),
+    onSuccess: refresh,
+  });
+  const completion = [...events]
+    .reverse()
+    .find(
+      (event) =>
+        event.type === 'STATUS_CHANGED' &&
+        (event.payload.to === 'RESOLVED' || event.payload.to === 'CLOSED'),
+    );
   return (
     <>
       <header className="qm-page-header">
@@ -156,12 +168,56 @@ function Detail({ data, scope }: { data: TicketDetail; scope: QualityScope }) {
       />
       <div className="qm-ticket-detail-grid">
         <section className="qm-panel qm-operation-content">
-          <h2>Xử lý ticket</h2>
+          <h2>{active ? 'Xử lý ticket' : 'Kết quả xử lý'}</h2>
           {saved && <Alert type="success" showIcon title="Đã lưu xử lý ticket." />}
           {ticket.dismissalReason && (
             <Alert showIcon type="info" title="Lý do đóng" description={ticket.dismissalReason} />
           )}
-          {editable ? (
+          {!active ? (
+            <>
+              <dl className="qm-ticket-completion">
+                <div>
+                  <dt>Trạng thái</dt>
+                  <dd>{ticket.dismissalReason ? 'Đóng do nhãn sai' : 'Đã xử lý'}</dd>
+                </div>
+                <div>
+                  <dt>Người hoàn tất</dt>
+                  <dd>
+                    {completion?.actorId
+                      ? (staffNames[completion.actorId] ?? 'Nhân sự')
+                      : completion
+                        ? 'Hệ thống'
+                        : 'Chưa có thông tin'}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Thời gian hoàn tất</dt>
+                  <dd>
+                    {ticket.resolvedAt
+                      ? formatHotelDateTime(ticket.resolvedAt)
+                      : 'Chưa có thông tin'}
+                  </dd>
+                </div>
+              </dl>
+              {!ticket.dismissalReason && (
+                <p className="qm-ticket-completed-result">
+                  {ticket.actionTaken || 'Chưa có kết quả được ghi nhận.'}
+                </p>
+              )}
+              {reopen.isError && <Alert type="error" showIcon title={qualityError(reopen.error)} />}
+              {editable && data.allowedStatuses.includes('IN_PROGRESS') && (
+                <>
+                  <p>
+                    Chỉ mở lại nếu lần khắc phục này chưa đạt. Nếu vấn đề xảy ra ở đợt sau, hãy tạo
+                    ticket mới và ghi mã ticket này để tham chiếu.
+                  </p>
+                  <Button loading={reopen.isPending} onClick={() => reopen.mutate()}>
+                    Mở lại xử lý
+                  </Button>
+                </>
+              )}
+            </>
+          ) : editable ? (
             <TicketEditor
               key={`${ticket.id}:${ticket.version}`}
               data={data}
@@ -186,7 +242,7 @@ function Detail({ data, scope }: { data: TicketDetail; scope: QualityScope }) {
           <section className="qm-panel qm-operation-content">
             <h2>Dòng thời gian</h2>
             {comment.isError && <Alert type="error" showIcon title={qualityError(comment.error)} />}
-            {editable && (
+            {editable && active && (
               <Form
                 form={commentForm}
                 layout="vertical"

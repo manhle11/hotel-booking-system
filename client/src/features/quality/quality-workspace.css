@@ -1568,3 +1568,26 @@
   height: auto;
   min-height: 32px;
 }
+
+.qm-ticket-completion {
+  display: grid;
+  gap: 12px;
+  margin: 16px 0;
+}
+.qm-ticket-completion dt {
+  color: var(--qm-muted);
+  font-size: 12px;
+}
+.qm-ticket-completion dd {
+  margin: 3px 0 0;
+  font-weight: 600;
+}
+.qm-ticket-completed-result {
+  padding: 16px;
+  border: 1px solid var(--qm-border);
+  border-radius: 9px;
+  background: #f5f8fc;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.75;
+}

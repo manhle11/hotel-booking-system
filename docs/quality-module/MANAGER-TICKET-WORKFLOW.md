@@ -60,6 +60,12 @@ làm mất kết quả xử lý đang nhập. Bình luận dài được cuộn 
 
 ## Sau khi hoàn tất
 
+Ticket hoàn tất hiển thị ở chế độ xem: kết quả xử lý, người hoàn tất và thời
+gian. Form chỉnh trạng thái/kết quả và form bình luận được ẩn. Quản lý dùng
+nút **Mở lại xử lý** nếu lần khắc phục vừa rồi chưa đạt; thao tác này chuyển
+sang **Đang xử lý**, giữ lịch sử cũ và yêu cầu kết quả mới khi hoàn tất.
+Nếu vấn đề xảy ra ở một đợt sau, tạo ticket mới và ghi mã ticket cũ để tham chiếu.
+
 - Giữ nguyên review, nhãn cảm xúc và công thức điểm. Hoàn tất ticket không
   xóa phản ánh tiêu cực hoặc cộng điểm cho khía cạnh.
 - Lưu thời điểm hoàn tất và kết quả trong lịch sử. Có thể

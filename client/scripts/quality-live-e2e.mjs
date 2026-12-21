@@ -264,15 +264,15 @@ try {
   await selectStatus('Đang xử lý');
   await save.click();
   await page.getByText('Mới → Đang xử lý', { exact: true }).waitFor();
+  await page.getByLabel('Bình luận').fill('Đã kiểm tra lại phòng.');
+  await page.getByRole('button', { name: 'Gửi bình luận' }).click();
+  await page.getByText('Đã kiểm tra lại phòng.', { exact: true }).waitFor();
   await selectStatus('Đã xử lý');
   await save.click();
   await page.getByText('Nhập kết quả xử lý trước khi hoàn tất ticket.').waitFor();
   await page.getByLabel('Kết quả xử lý').fill('Đã vệ sinh lại');
   await save.press('Enter');
   await page.getByText('Đang xử lý → Đã xử lý', { exact: true }).waitFor();
-  await page.getByLabel('Bình luận').fill('Đã kiểm tra lại phòng.');
-  await page.getByRole('button', { name: 'Gửi bình luận' }).click();
-  await page.getByText('Đã kiểm tra lại phòng.', { exact: true }).waitFor();
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(inboxUrl);
   await detail.getByText('Đã xử lý', { exact: true }).waitFor();

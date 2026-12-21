@@ -237,6 +237,72 @@ describe('quality workspace', () => {
     expect(assignees).not.toHaveBeenCalled();
   });
 
+  it('shows completed work read-only and reopens through a dedicated action', async () => {
+    const done: TicketDetail = {
+      ...ticketDetail,
+      ticket: {
+        ...ticketDetail.ticket,
+        status: 'RESOLVED',
+        version: 5,
+        actionTaken: 'Đã thông tắc và kiểm tra, nước thoát bình thường.',
+        resolvedAt: '2026-12-18T04:00:00Z',
+      },
+      allowedStatuses: ['IN_PROGRESS'],
+      canDismiss: false,
+      events: [
+        {
+          id: 'event-done',
+          actorId: id,
+          type: 'STATUS_CHANGED',
+          payload: { from: 'IN_PROGRESS', to: 'RESOLVED' },
+          createdAt: '2026-12-18T04:00:00Z',
+        },
+      ],
+      staffNames: { [id]: 'Quản lý kiểm thử' },
+    };
+    const progress: TicketDetail = {
+      ...done,
+      ticket: {
+        ...done.ticket,
+        status: 'IN_PROGRESS',
+        version: 6,
+        actionTaken: null,
+        resolvedAt: null,
+      },
+      allowedStatuses: ['RESOLVED'],
+    };
+    vi.spyOn(qualityOperations, 'ticket').mockResolvedValueOnce(done).mockResolvedValue(progress);
+    const patch = vi.spyOn(qualityOperations, 'patchTicket').mockResolvedValue(progress.ticket);
+    show(`/quality/tickets/${id}`);
+    expect(await screen.findByText(done.ticket.actionTaken!)).toBeInTheDocument();
+    expect(screen.getByText('Quản lý kiểm thử', { exact: true })).toBeInTheDocument();
+    expect(
+      screen.getByText('18/12/2026 11:00', { exact: true, selector: 'dd' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Trạng thái xử lý' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Lưu xử lý' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Bình luận')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Mở lại xử lý' }));
+    await waitFor(() =>
+      expect(patch).toHaveBeenCalledWith(id, { version: 5, status: 'IN_PROGRESS' }),
+    );
+    expect(await screen.findByRole('button', { name: 'Lưu xử lý' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Kết quả xử lý')).toHaveValue('');
+  });
+
+  it('keeps completed tickets read-only for assigned staff', async () => {
+    vi.spyOn(qualityOperations, 'ticket').mockResolvedValue({
+      ...ticketDetail,
+      ticket: { ...ticketDetail.ticket, status: 'RESOLVED', actionTaken: 'Đã khắc phục.' },
+      allowedStatuses: [],
+      canDismiss: false,
+    });
+    show(`/quality/tickets/${id}`, { ...scope, role: 'QM_STAFF', departmentId });
+    expect(await screen.findByText('Đã khắc phục.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Mở lại xử lý' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Lưu xử lý' })).not.toBeInTheDocument();
+  });
+
   it('groups selected complaints across pages in one concrete ticket', async () => {
     vi.spyOn(qualityApi, 'catalog').mockResolvedValue([
       { ...roomAspect, active: true, critical: true },

@@ -150,6 +150,9 @@ try {
           ...handlingTicket,
           ...route.request().postDataJSON(),
           version: handlingTicket.version + 1,
+          ...(route.request().postDataJSON().status === 'IN_PROGRESS'
+            ? { actionTaken: null, resolvedAt: null }
+            : {}),
         };
         data = handlingTicket;
       } else
@@ -273,7 +276,12 @@ try {
   await page
     .getByText('Đã hoàn tất khắc phục — tiếp tục theo dõi phản hồi.', { exact: true })
     .waitFor();
+  assert.equal(await page.getByRole('combobox', { name: 'Trạng thái xử lý' }).count(), 0);
+  assert.equal(await page.getByRole('button', { name: 'Lưu xử lý' }).count(), 0);
   await page.screenshot({ path: join(output, 'ticket-handling.png') });
+  await page.getByRole('button', { name: 'Mở lại xử lý' }).click();
+  await page.getByRole('button', { name: 'Lưu xử lý' }).waitFor();
+
   await page.getByRole('link', { name: 'Quản lý khía cạnh' }).click();
 
   await page.getByRole('tab', { name: /Phản ánh \(/ }).click();
