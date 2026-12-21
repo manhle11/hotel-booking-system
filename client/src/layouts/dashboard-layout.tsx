@@ -1,33 +1,29 @@
 import {
+  ApartmentOutlined,
+  AuditOutlined,
   BankOutlined,
-  AppstoreAddOutlined,
+  BookOutlined,
   DashboardOutlined,
+  HomeOutlined,
   LogoutOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
   NotificationOutlined,
-  PercentageOutlined,
-  PlusCircleOutlined,
-  ScheduleOutlined,
-  SolutionOutlined,
-  ToolOutlined,
-  UserOutlined,
-  TeamOutlined,
+  PlusOutlined,
   SafetyCertificateOutlined,
-  StarOutlined,
-  ApartmentOutlined,
-  AuditOutlined,
+  TeamOutlined,
+  UserOutlined,
 } from '@ant-design/icons';
-import { HomeOutlined, LoginOutlined } from '@ant-design/icons';
-import { Avatar, Button, Dropdown, Layout, Menu, Space, Typography, type MenuProps } from 'antd';
+import { Avatar, Button, Dropdown, Layout, Space, Typography, type MenuProps } from 'antd';
 import { useState } from 'react';
-import { Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 
 import { useAuth } from '../features/authentication/providers/auth-context';
 import { canViewQuality, useQualityScope } from '../features/quality/quality-data';
 import { ROUTE_PATHS } from '../routes/routePaths';
 import { USER_ROLES } from '../types/common';
 import { hasRouteRole, ROUTE_ROLES } from '../routes/route-access';
+import { DashboardNavigation, type NavigationItem } from './dashboard-navigation';
 import './dashboard-layout.css';
 
 const { Content, Header, Sider } = Layout;
@@ -39,138 +35,157 @@ export function DashboardLayout() {
   const location = useLocation();
   const navigate = useNavigate();
   const isAdmin = roles.includes(USER_ROLES.admin);
-  const canMonitorPayments = hasRouteRole(roles, ROUTE_ROLES.management);
-  const canViewManagerDashboard = canMonitorPayments;
+  const canManage = hasRouteRole(roles, ROUTE_ROLES.management);
   const canCreateBooking = hasRouteRole(roles, ROUTE_ROLES.frontDesk);
-  const canViewTodayArrivals = canCreateBooking;
-  const canViewTodayDepartures = canCreateBooking;
-
   const qualityAccess = useQualityScope(!isAdmin && roles.length > 0, session?.user?.id);
+  const qualityEntry: NavigationItem | undefined =
+    !isAdmin && canViewQuality(qualityAccess.data)
+      ? { key: ROUTE_PATHS.quality, label: 'Quản lý chất lượng' }
+      : !isAdmin && qualityAccess.data?.role === 'QM_STAFF'
+        ? { key: ROUTE_PATHS.qualityTickets, label: 'Ticket chất lượng' }
+        : undefined;
 
-  const menuItems: MenuProps['items'] = [
+  const bookingItems: NavigationItem[] = canCreateBooking
+    ? [
+        { key: ROUTE_PATHS.arrivals, label: 'Khách đến hôm nay' },
+        ...(hasRouteRole(roles, ROUTE_ROLES.reception)
+          ? [{ key: ROUTE_PATHS.frontDeskCheckIn, label: 'Nhận phòng' }]
+          : []),
+        { key: ROUTE_PATHS.departures, label: 'Khách trả phòng' },
+        { key: ROUTE_PATHS.bookingRequests, label: 'Yêu cầu hủy / đổi lịch' },
+      ]
+    : [];
+  const roomItems: NavigationItem[] = [
+    ...(canCreateBooking
+      ? [
+          { key: ROUTE_PATHS.roomMap, label: 'Sơ đồ phòng' },
+          { key: ROUTE_PATHS.roomAssignments, label: 'Lịch gán phòng' },
+        ]
+      : []),
+    ...(hasRouteRole(roles, ROUTE_ROLES.housekeeping)
+      ? [{ key: ROUTE_PATHS.housekeeping, label: 'Phòng cần dọn' }]
+      : []),
+    ...(hasRouteRole(roles, ROUTE_ROLES.maintenance)
+      ? [{ key: ROUTE_PATHS.maintenance, label: 'Bảo trì' }]
+      : []),
+  ];
+
+  const menuItems: NavigationItem[] = [
     ...(isAdmin
       ? [
-          { key: ROUTE_PATHS.adminAccounts, icon: <TeamOutlined />, label: 'Quản lý tài khoản' },
+          {
+            key: ROUTE_PATHS.adminAccounts,
+            icon: <TeamOutlined aria-hidden />,
+            label: 'Quản lý tài khoản',
+          },
           {
             key: ROUTE_PATHS.adminRoles,
-            icon: <SafetyCertificateOutlined />,
+            icon: <SafetyCertificateOutlined aria-hidden />,
             label: 'Quản lý vai trò',
           },
         ]
       : []),
-    ...(canViewManagerDashboard
-      ? [{ key: '/dashboard', icon: <DashboardOutlined />, label: 'Tổng quan' }]
+    ...(canManage
+      ? [
+          {
+            key: ROUTE_PATHS.dashboard,
+            icon: <DashboardOutlined aria-hidden />,
+            label: 'Tổng quan',
+          },
+        ]
       : []),
-    ...(canViewQuality(qualityAccess.data)
-      ? [{ key: ROUTE_PATHS.quality, icon: <AuditOutlined />, label: 'Chất lượng' }]
-      : qualityAccess.data?.role === 'QM_STAFF'
-        ? [{ key: ROUTE_PATHS.qualityTickets, icon: <AuditOutlined />, label: 'Ticket chất lượng' }]
+    ...(bookingItems.length
+      ? [
+          {
+            key: 'bookings',
+            icon: <BookOutlined aria-hidden />,
+            label: 'Đặt phòng',
+            children: bookingItems,
+          },
+        ]
+      : []),
+    ...(roomItems.length > 1
+      ? [
+          {
+            key: 'room-operations',
+            icon: <ApartmentOutlined aria-hidden />,
+            label: 'Vận hành phòng',
+            children: roomItems,
+          },
+        ]
+      : roomItems.map((item) => ({ ...item, icon: <HomeOutlined aria-hidden /> }))),
+    ...(canManage
+      ? [
+          {
+            key: 'catalog-pricing',
+            icon: <HomeOutlined aria-hidden />,
+            label: 'Danh mục & giá',
+            children: [
+              { key: '/management/rooms', label: 'Danh sách phòng' },
+              { key: '/management/room-types', label: 'Hạng phòng' },
+              { key: ROUTE_PATHS.addOnServices, label: 'Dịch vụ bổ sung' },
+              { key: ROUTE_PATHS.priceRules, label: 'Quy tắc giá' },
+              { key: ROUTE_PATHS.floorPlans, label: 'Cấu hình sơ đồ tầng' },
+            ],
+          },
+        ]
+      : []),
+    ...(canManage
+      ? [
+          {
+            key: 'quality-management',
+            icon: <AuditOutlined aria-hidden />,
+            label: 'Chất lượng',
+            children: [
+              ...(qualityEntry ? [qualityEntry] : []),
+              { key: ROUTE_PATHS.reviews, label: 'Đánh giá khách' },
+            ],
+          },
+        ]
+      : qualityEntry
+        ? [
+            {
+              ...qualityEntry,
+              icon: <AuditOutlined aria-hidden />,
+              label: qualityEntry.key === ROUTE_PATHS.quality ? 'Chất lượng' : qualityEntry.label,
+            },
+          ]
         : []),
-    ...(canCreateBooking
-      ? [{ key: '/rooms/search', icon: <PlusCircleOutlined />, label: 'Tạo đặt phòng' }]
-      : []),
-    ...(canViewTodayArrivals
+    ...(canManage
       ? [
-          {
-            key: '/front-desk/arrivals/today',
-            icon: <LoginOutlined />,
-            label: 'Khách đến hôm nay',
-          },
-          {
-            key: ROUTE_PATHS.bookingRequests,
-            icon: <ScheduleOutlined />,
-            label: 'Yêu cầu hủy / đổi lịch',
-          },
-        ]
-      : []),
-    ...(canViewTodayArrivals
-      ? [
-          { key: ROUTE_PATHS.roomMap, icon: <ApartmentOutlined />, label: 'Sơ đồ phòng' },
-          { key: ROUTE_PATHS.roomAssignments, icon: <ScheduleOutlined />, label: 'Lịch gán phòng' },
-        ]
-      : []),
-    ...(hasRouteRole(roles, ROUTE_ROLES.reception)
-      ? [
-          {
-            key: '/front-desk/check-in',
-            icon: <SolutionOutlined />,
-            label: 'Nhận phòng',
-          },
-        ]
-      : []),
-    ...(canViewTodayDepartures
-      ? [
-          {
-            key: '/front-desk/departures/today',
-            icon: <ScheduleOutlined />,
-            label: 'Khách trả phòng',
-          },
-        ]
-      : []),
-    ...(hasRouteRole(roles, ROUTE_ROLES.housekeeping)
-      ? [{ key: '/housekeeping', icon: <HomeOutlined />, label: 'Phòng cần dọn' }]
-      : []),
-    ...(canMonitorPayments
-      ? [
-          ...(roles.includes(USER_ROLES.manager)
-            ? [{ key: ROUTE_PATHS.maintenance, icon: <ToolOutlined />, label: 'Quản lý bảo trì' }]
-            : []),
-          {
-            key: '/management/rooms',
-            icon: <HomeOutlined />,
-            label: 'Quản lý phòng',
-          },
-          {
-            key: ROUTE_PATHS.floorPlans,
-            icon: <ApartmentOutlined />,
-            label: 'Cấu hình sơ đồ tầng',
-          },
-          {
-            key: '/management/room-types',
-            icon: <HomeOutlined />,
-            label: 'Quản lý loại phòng',
-          },
-          {
-            key: ROUTE_PATHS.reviews,
-            icon: <StarOutlined />,
-            label: 'Đánh giá hạng phòng',
-          },
-          {
-            key: '/add-on-services',
-            icon: <AppstoreAddOutlined />,
-            label: 'Dịch vụ bổ sung',
-          },
-          {
-            key: ROUTE_PATHS.priceRules,
-            icon: <PercentageOutlined />,
-            label: 'Quy tắc giá',
-          },
           {
             key: 'payment-monitoring',
-            icon: <BankOutlined />,
-            label: 'Giám sát thanh toán',
+            icon: <BankOutlined aria-hidden />,
+            label: 'Thanh toán',
             children: [
-              { key: '/payment-monitoring/payments', label: 'Thanh toán' },
-              { key: '/payment-monitoring/webhook-events', label: 'Sự kiện webhook' },
-              ...(roles.includes(USER_ROLES.manager)
-                ? [{ key: '/payment-monitoring/refunds', label: 'Yêu cầu hoàn tiền' }]
-                : []),
+              { key: ROUTE_PATHS.payments, label: 'Giao dịch' },
+              { key: ROUTE_PATHS.refunds, label: 'Yêu cầu hoàn tiền' },
+              { key: ROUTE_PATHS.webhookEvents, label: 'Nhật ký webhook' },
             ],
           },
         ]
       : []),
   ];
 
+  const selectedKey = menuItems
+    .flatMap((item) => item.children ?? [item])
+    .filter(
+      (item) => location.pathname === item.key || location.pathname.startsWith(`${item.key}/`),
+    )
+    .sort((first, second) => second.key.length - first.key.length)[0]?.key;
+  const activeGroup = menuItems.find((item) =>
+    item.children?.some((child) => child.key === selectedKey),
+  )?.key;
+
   const userMenu: MenuProps['items'] = [
     {
       key: 'profile',
-      icon: <UserOutlined />,
-      label: 'Thông tin cá nhân',
-      onClick: () => navigate(ROUTE_PATHS.profile),
+      icon: <UserOutlined aria-hidden />,
+      label: <Link to={ROUTE_PATHS.profile}>Thông tin cá nhân</Link>,
     },
     {
       key: 'logout',
-      icon: <LogoutOutlined />,
+      icon: <LogoutOutlined aria-hidden />,
       label: 'Đăng xuất',
       onClick: () => {
         logout();
@@ -182,7 +197,7 @@ export function DashboardLayout() {
   return (
     <Layout className="dashboard-shell">
       <Sider
-        width={isAdmin ? 248 : 200}
+        width={canManage ? 260 : 248}
         breakpoint="lg"
         collapsedWidth={72}
         collapsible
@@ -196,20 +211,30 @@ export function DashboardLayout() {
           <BankOutlined />
           {!collapsed && <span>HANBAY</span>}
         </div>
-        <Menu
-          theme="dark"
-          mode="inline"
-          items={menuItems}
-          selectedKeys={[
-            location.pathname.startsWith(ROUTE_PATHS.quality + '/')
-              ? qualityAccess.data?.role === 'QM_STAFF'
-                ? ROUTE_PATHS.qualityTickets
-                : ROUTE_PATHS.quality
-              : location.pathname,
-          ]}
-          defaultOpenKeys={canMonitorPayments ? ['payment-monitoring'] : []}
-          onClick={({ key }) => key.startsWith('/') && navigate(key)}
-        />
+        {canCreateBooking && (
+          <div className="dashboard-shell__quick-action">
+            <Link
+              to="/rooms/search"
+              className="dashboard-shell__create-booking"
+              aria-label="Tạo đặt phòng"
+              title={collapsed ? 'Tạo đặt phòng' : undefined}
+            >
+              <PlusOutlined aria-hidden />
+              {!collapsed && <span>Tạo đặt phòng</span>}
+            </Link>
+          </div>
+        )}
+        <nav className="dashboard-shell__navigation" aria-label="Điều hướng quản lý">
+          <DashboardNavigation
+            key={`${location.key}:${location.pathname}:${collapsed}:${activeGroup ?? ''}:${session?.user?.id ?? ''}:${roles.join(',')}`}
+            items={menuItems}
+            selectedKey={selectedKey}
+            activeGroup={activeGroup}
+            collapsed={collapsed}
+            storageKey={`hanbay:dashboard-open-groups:${session?.user?.id ?? 'staff'}:${[...roles].sort().join(',')}`}
+            onNavigate={navigate}
+          />
+        </nav>
       </Sider>
 
       <Layout>
