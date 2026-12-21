@@ -12,8 +12,11 @@ import { MultiRoomBookingPage } from './multi-room-booking-page';
 vi.mock('@components/layout/MainHeader', () => ({ MainHeader: () => null }));
 vi.mock('@components/layout/MainFooter', () => ({ MainFooter: () => null }));
 vi.mock('@components/booking/BookingSteps', () => ({ BookingSteps: () => null }));
+let session: {
+  user: { id: string; fullName: string; email: string; phone: string | null };
+} | null = null;
 vi.mock('@features/authentication/providers/auth-context', () => ({
-  useAuth: () => ({ session: null }),
+  useAuth: () => ({ session }),
 }));
 vi.mock('../api/catalog-api', () => ({ getAddOns: vi.fn().mockResolvedValue([]) }));
 vi.mock('../api/booking-order-api', () => ({ createBookingOrder: vi.fn() }));
@@ -62,7 +65,10 @@ beforeAll(() => {
     })),
   });
 });
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  session = null;
+});
 afterEach(cleanup);
 
 function mount() {
@@ -138,8 +144,8 @@ describe('multi-room checkout', () => {
     expect(screen.getAllByRole('spinbutton', { name: 'Số người dùng bữa' })[1]).toHaveValue('2');
     fireEvent.change(screen.getByLabelText('Họ và tên'), { target: { value: 'Khách UAT' } });
     fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'uat@example.test' } });
-    fireEvent.change(screen.getByLabelText('CCCD / giấy tờ tùy thân'), {
-      target: { value: 'UAT-01' },
+    fireEvent.change(screen.getByLabelText('Số CCCD'), {
+      target: { value: '012345678901' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Giữ 2 phòng và tiếp tục' }));
     await waitFor(() => expect(createBookingOrder).toHaveBeenCalledTimes(1));
@@ -171,8 +177,8 @@ describe('multi-room checkout', () => {
     });
     fireEvent.change(screen.getByLabelText('Họ và tên'), { target: { value: 'Nguyễn Văn A' } });
     fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'guest@example.test' } });
-    fireEvent.change(screen.getByLabelText('CCCD / giấy tờ tùy thân'), {
-      target: { value: 'TEST-123' },
+    fireEvent.change(screen.getByLabelText('Số CCCD'), {
+      target: { value: '012345678901' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Giữ 3 phòng và tiếp tục' }));
     await waitFor(() => expect(createBookingOrder).toHaveBeenCalledTimes(1));
@@ -182,7 +188,7 @@ describe('multi-room checkout', () => {
       guestInfo: {
         fullName: 'Nguyễn Văn A',
         email: 'guest@example.test',
-        identityNumber: 'TEST-123',
+        identityNumber: '012345678901',
         phone: undefined,
       },
       rooms: [
@@ -192,6 +198,87 @@ describe('multi-room checkout', () => {
       ],
     });
     expect(await screen.findByText('Chi tiết đơn đã tạo')).toBeInTheDocument();
+  });
+
+  it('filters letters from phone and CCCD, blocks short values, and preserves leading zeroes', async () => {
+    vi.mocked(createBookingOrder).mockResolvedValue({ orderId: 'validated-order' } as Awaited<
+      ReturnType<typeof createBookingOrder>
+    >);
+    mount();
+    fireEvent.change(await screen.findByRole('spinbutton', { name: 'Số phòng Deluxe' }), {
+      target: { value: '1' },
+    });
+    fireEvent.change(screen.getByLabelText('Họ và tên'), { target: { value: 'Khách kiểm tra' } });
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'guest@example.test' } });
+    const phone = screen.getByLabelText('Số điện thoại');
+    const identity = screen.getByLabelText('Số CCCD');
+    fireEvent.change(phone, { target: { value: 'abc09def123' } });
+    fireEvent.change(identity, { target: { value: 'abc001xyz234' } });
+    expect(phone).toHaveValue('09123');
+    expect(identity).toHaveValue('001234');
+    expect(phone).toHaveAttribute('inputmode', 'numeric');
+    expect(identity).toHaveAttribute('maxlength', '12');
+    fireEvent.click(screen.getByRole('button', { name: 'Giữ 1 phòng và tiếp tục' }));
+    expect(await screen.findByText('Số CCCD phải gồm đúng 12 chữ số.')).toBeInTheDocument();
+    expect(
+      screen.getByText('Số di động cần đủ 10 chữ số, bắt đầu bằng 03, 05, 07, 08 hoặc 09.'),
+    ).toBeInTheDocument();
+    expect(createBookingOrder).not.toHaveBeenCalled();
+    fireEvent.change(phone, { target: { value: '0123456789' } });
+    fireEvent.change(identity, { target: { value: '001234567890' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Giữ 1 phòng và tiếp tục' }));
+    await screen.findByText('Số di động cần đủ 10 chữ số, bắt đầu bằng 03, 05, 07, 08 hoặc 09.');
+    expect(createBookingOrder).not.toHaveBeenCalled();
+    fireEvent.change(phone, { target: { value: '0912345678' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Giữ 1 phòng và tiếp tục' }));
+    await waitFor(() => expect(createBookingOrder).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(createBookingOrder).mock.calls[0][0].guestInfo).toMatchObject({
+      phone: '0912345678',
+      identityNumber: '001234567890',
+    });
+  });
+
+  it('normalizes the profile phone without changing the profile, and allows editing before submission', async () => {
+    session = {
+      user: {
+        id: 'guest-1',
+        fullName: 'Khách hồ sơ',
+        email: 'profile@example.test',
+        phone: '+84 935 866 403',
+      },
+    };
+    vi.mocked(createBookingOrder).mockResolvedValue({ orderId: 'profile-order' } as Awaited<
+      ReturnType<typeof createBookingOrder>
+    >);
+    mount();
+    fireEvent.change(await screen.findByRole('spinbutton', { name: 'Số phòng Deluxe' }), {
+      target: { value: '1' },
+    });
+    const phone = screen.getByLabelText('Số điện thoại');
+    expect(phone).toHaveValue('0935866403');
+    fireEvent.change(phone, { target: { value: '0987654321' } });
+    fireEvent.change(screen.getByLabelText('Số CCCD'), { target: { value: '001234567890' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Giữ 1 phòng và tiếp tục' }));
+    await waitFor(() => expect(createBookingOrder).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(createBookingOrder).mock.calls[0][0].guestInfo.phone).toBe('0987654321');
+    expect(session.user.phone).toBe('+84 935 866 403');
+  });
+
+  it('cleans pasted values before enforcing length limits and preserves the unselected digits', async () => {
+    mount();
+    const phone = screen.getByLabelText('Số điện thoại') as HTMLInputElement;
+    const identity = screen.getByLabelText('Số CCCD') as HTMLInputElement;
+    fireEvent.paste(phone, { clipboardData: { getData: () => '+84 935 866 403' } });
+    fireEvent.paste(identity, { clipboardData: { getData: () => '001 234 abc 567 890' } });
+    expect(phone).toHaveValue('0935866403');
+    expect(identity).toHaveValue('001234567890');
+    identity.setSelectionRange(3, 6);
+    fireEvent.paste(identity, { clipboardData: { getData: () => '9999999999' } });
+    expect(identity).toHaveValue('001999567890');
+    fireEvent.change(phone, { target: { value: '0912345678901' } });
+    fireEvent.change(identity, { target: { value: '00123456789012345' } });
+    expect(phone).toHaveValue('0912345678');
+    expect(identity).toHaveValue('001234567890');
   });
 
   it('requires an age per child and accepts age zero before allowing checkout', async () => {

@@ -34,6 +34,12 @@ import type { GuestInfo } from '../types/booking';
 import type { CreateBookingOrderRequest, OrderRoomSelection } from '../types/booking-order';
 import { changeRoomQuantity, MAX_ORDER_ROOMS } from '../utils/order-room-selection';
 import { calculateMealQuantity, type MealQuantityInput } from '../utils/meal-quantity';
+import { BookingDigitsInput } from '../components/booking-digits-input';
+import {
+  CCCD_PATTERN,
+  VIETNAM_MOBILE_PATTERN,
+  normalizeBookingPhone,
+} from '../utils/guest-contact';
 import './create-booking-page.css';
 import './booking-order.css';
 
@@ -59,7 +65,7 @@ export function MultiRoomBookingPage() {
     form.setFieldsValue({
       fullName: current.fullName || session.user.fullName,
       email: current.email || session.user.email,
-      phone: current.phone || session.user.phone || undefined,
+      phone: current.phone || normalizeBookingPhone(session.user.phone) || undefined,
     });
   }, [form, session?.user]);
   const [rooms, setRooms] = useState<CheckoutRoom[]>(() => {
@@ -209,7 +215,7 @@ export function MultiRoomBookingPage() {
                 initialValues={{
                   fullName: session?.user?.fullName,
                   email: session?.user?.email,
-                  phone: session?.user?.phone ?? undefined,
+                  phone: normalizeBookingPhone(session?.user?.phone) || undefined,
                 }}
                 onFinish={(guestInfo) => {
                   if (!rooms.length || invalidRoom || invalidMeals || create.isPending) return;
@@ -416,27 +422,41 @@ export function MultiRoomBookingPage() {
                         label="Số điện thoại"
                         rules={[
                           {
-                            pattern: /^0\d{9}$/,
-                            message: 'Số điện thoại cần gồm 10 chữ số, bắt đầu bằng 0.',
+                            pattern: VIETNAM_MOBILE_PATTERN,
+                            message:
+                              'Số di động cần đủ 10 chữ số, bắt đầu bằng 03, 05, 07, 08 hoặc 09.',
                           },
                         ]}
                       >
-                        <Input autoComplete="tel" disabled={create.isPending} />
+                        <BookingDigitsInput
+                          type="tel"
+                          autoComplete="tel-national"
+                          maxLength={10}
+                          normalize={normalizeBookingPhone}
+                          placeholder="0912345678"
+                          disabled={create.isPending}
+                        />
                       </Form.Item>
                     </Col>
                     <Col xs={24} md={12}>
                       <Form.Item
                         name="identityNumber"
-                        label="CCCD / giấy tờ tùy thân"
+                        label="Số CCCD"
                         rules={[
                           {
                             required: true,
                             whitespace: true,
-                            message: 'Vui lòng nhập giấy tờ tùy thân.',
+                            message: 'Vui lòng nhập số CCCD.',
                           },
+                          { pattern: CCCD_PATTERN, message: 'Số CCCD phải gồm đúng 12 chữ số.' },
                         ]}
                       >
-                        <Input disabled={create.isPending} />
+                        <BookingDigitsInput
+                          maxLength={12}
+                          autoComplete="off"
+                          placeholder="Nhập đủ 12 chữ số CCCD"
+                          disabled={create.isPending}
+                        />
                       </Form.Item>
                     </Col>
                   </Row>

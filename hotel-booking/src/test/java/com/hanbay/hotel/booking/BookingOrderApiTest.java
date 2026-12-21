@@ -18,6 +18,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
@@ -142,10 +144,36 @@ class BookingOrderApiTest {
         verifyNoInteractions(service);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"1", "01234567890", "0123456789012", "01234567890a", "００１２３４５６７８９０"})
+    void rejectsInvalidCccdBeforeCreatingOrder(String identityNumber) throws Exception {
+        mvc.perform(post("/api/v1/booking-orders")
+                        .header("Idempotency-Key", "test-request-key-123456")
+                        .header("X-Booking-Access-Token", "private-order-access-token-at-least-32")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body(room()).replace("012345678901", identityNumber)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors['guestInfo.identityNumber']").exists());
+        verifyNoInteractions(service);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"123", "091234567", "09123456789", "09123abc78", "0123456789", "+84912345678"})
+    void rejectsInvalidMobileBeforeCreatingOrder(String phone) throws Exception {
+        mvc.perform(post("/api/v1/booking-orders")
+                        .header("Idempotency-Key", "test-request-key-123456")
+                        .header("X-Booking-Access-Token", "private-order-access-token-at-least-32")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body(room()).replace("0912345678", phone)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors['guestInfo.phone']").exists());
+        verifyNoInteractions(service);
+    }
+
     private String body(String rooms) {
         return """
                 {"checkInDate":"2026-11-10","checkOutDate":"2026-11-12",
-                 "guestInfo":{"fullName":"Test guest","email":"guest@example.test","identityNumber":"TEST"},
+                 "guestInfo":{"fullName":"Test guest","email":"guest@example.test","phone":"0912345678","identityNumber":"012345678901"},
                  "rooms":[%s]}
                 """
                 .formatted(rooms);

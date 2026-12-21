@@ -22,6 +22,7 @@ import type { BookingFormValues } from '../types/booking-form';
 import { calculateMealQuantity, type MealQuantityInput } from '../utils/meal-quantity';
 import { BookingPaymentPage } from './booking-payment-page';
 import { GuestInformationPage } from './guest-information-page';
+import { normalizeBookingPhone } from '../utils/guest-contact';
 import './create-booking-page.css';
 
 const guestStepFields: (keyof BookingFormValues)[] = [
@@ -94,7 +95,7 @@ export function CreateBookingPage() {
     form.setFieldsValue({
       fullName: current.fullName || session.user.fullName,
       email: current.email || session.user.email,
-      phone: current.phone || session.user.phone || undefined,
+      phone: current.phone || normalizeBookingPhone(session.user.phone) || undefined,
     });
   }, [form, session?.user]);
 
