@@ -39,7 +39,7 @@
 }
 .room-reviews {
   margin-top: 24px;
-  padding: 36px;
+  padding: 28px;
   background: #fff;
   border: 1px solid #e5e9ee;
   border-radius: 18px;
@@ -48,85 +48,96 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 24px;
-  margin-bottom: 28px;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 16px;
 }
 .room-reviews__header h2 {
   color: #0f172a;
-  font-size: clamp(22px, 2.8vw, 30px);
+  font-size: clamp(20px, 2vw, 24px);
   font-weight: 650;
   letter-spacing: -0.03em;
-  margin: 7px 0;
-}
-.room-reviews__header p {
   margin: 0;
-  color: #64748b;
-  font-size: 14px;
-  line-height: 1.7;
 }
 .review-verified-note {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  padding: 8px 12px;
-  border: 1px solid #dbe8e4;
-  border-radius: 30px;
+  padding: 4px 0;
   color: #347063;
-  background: #f5faf8;
   font-size: 12px;
   white-space: nowrap;
 }
 .room-reviews__overview {
-  display: grid;
-  grid-template-columns: 190px 1fr;
-  gap: 30px;
-  padding: 24px;
-  border-radius: 14px;
-  background: #f6f8fa;
-  border: 1px solid #eaf0f4;
-}
-.review-score-tile {
-  background: #102439;
-  border-radius: 12px;
-  padding: 22px 18px;
-  color: #c3cdd8;
+  position: relative;
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: 5px;
-  font-size: 12px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px 24px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid #e5e9ee;
 }
-.review-score-tile > .anticon {
-  color: #d4b172;
-  font-size: 20px;
-  margin-bottom: 6px;
-}
-.review-score-tile__number {
-  color: #fff;
-  font-size: 46px;
-  font-weight: 650;
-  letter-spacing: -0.05em;
-  line-height: 1.1;
-}
-.review-score-tile__outof {
-  color: #b4c2d0;
-  font-size: 17px;
-}
-.room-reviews__context {
-  align-self: center;
-  max-width: 590px;
-}
-.room-reviews__context h3 {
-  font-size: 18px;
-  font-weight: 600;
-  color: #1e293b;
-  margin: 0 0 10px;
-}
-.room-reviews__context p {
-  color: #64748b;
+.room-reviews__overview .review-inline-score {
+  flex-wrap: wrap;
   font-size: 14px;
-  line-height: 1.8;
-  margin-bottom: 16px;
+}
+.room-reviews__overview .review-inline-score strong {
+  color: #0f172a;
+  font-size: 18px;
+}
+.room-reviews__overview .review-inline-score > .anticon {
+  font-size: 18px;
+}
+.room-reviews__actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 22px;
+}
+.review-conditions summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding-block: 8px;
+  color: #64748b;
+  font-size: 12px;
+  cursor: pointer;
+  list-style: none;
+}
+.review-conditions summary::-webkit-details-marker {
+  display: none;
+}
+.review-conditions summary:hover,
+.review-conditions[open] summary {
+  color: #285771;
+}
+.review-conditions summary:focus-visible,
+.review-summary-action:focus-visible {
+  outline: 2px solid #0284c7;
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+.review-conditions__content {
+  position: absolute;
+  z-index: 2;
+  top: calc(100% - 8px);
+  right: 0;
+  width: min(360px, 100%);
+  padding: 16px 18px;
+  border: 1px solid #dce4ea;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.1);
+  color: #475569;
+  font-size: 13px;
+  line-height: 1.7;
+}
+.review-conditions__content p {
+  margin: 0;
+}
+.review-conditions__content p + p {
+  margin-top: 8px;
 }
 .review-text-link {
   display: inline-flex;
@@ -136,12 +147,16 @@
   font-weight: 600;
   color: #285771;
 }
+.room-reviews__actions .review-summary-action {
+  padding-block: 8px;
+  white-space: nowrap;
+}
 .room-reviews__toolbar {
   display: flex;
   gap: 16px;
   justify-content: space-between;
   align-items: center;
-  margin: 30px 0 18px;
+  margin: 18px 0 16px;
 }
 .room-reviews__toolbar h3 {
   margin: 0;
@@ -393,34 +408,17 @@
   }
   .room-reviews__header {
     align-items: flex-start;
-    flex-direction: column;
-    gap: 14px;
+    gap: 8px;
+    margin-bottom: 12px;
   }
   .room-reviews__overview {
-    grid-template-columns: 1fr;
-    padding: 16px;
-    gap: 18px;
+    gap: 10px;
+    padding-bottom: 14px;
   }
-  .review-score-tile {
-    flex-direction: row;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 12px;
-    padding: 18px 12px;
-  }
-  .review-score-tile > .anticon {
-    margin: 0;
-  }
-  .review-score-tile__number {
-    font-size: 36px;
-  }
-  .review-score-tile > span:last-child {
+  .room-reviews__actions {
     width: 100%;
-    text-align: center;
-  }
-  .room-reviews__context h3 {
-    font-size: 16px;
-    line-height: 1.6;
+    justify-content: space-between;
+    gap: 4px 12px;
   }
   .room-reviews__toolbar {
     align-items: flex-start;

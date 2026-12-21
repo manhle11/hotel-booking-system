@@ -3,6 +3,7 @@ import { Alert, Button, Pagination, Rate, Select, Skeleton } from 'antd';
 import {
   CheckCircleFilled,
   CommentOutlined,
+  InfoCircleOutlined,
   SafetyCertificateOutlined,
   StarFilled,
   ArrowRightOutlined,
@@ -46,7 +47,6 @@ export function RoomReviewSummary({ roomTypeId }: { roomTypeId: string }) {
 export function RoomReviewsSection({ roomTypeId }: { roomTypeId: string }) {
   const [page, setPage] = useState(0);
   const [rating, setRating] = useState<number>();
-  const summary = useReviewSummary(roomTypeId);
   const query = useQuery({
     queryKey: ['room-reviews', roomTypeId, page, rating],
     queryFn: async () => {
@@ -58,48 +58,35 @@ export function RoomReviewsSection({ roomTypeId }: { roomTypeId: string }) {
   return (
     <section className="room-reviews" aria-label="Đánh giá từ khách lưu trú">
       <header className="room-reviews__header">
-        <div>
-          <span className="review-eyebrow">LẮNG NGHE KHÁCH HÀNG</span>
-          <h2>Những trải nghiệm tại HANBAY</h2>
-          <p>Cảm nhận chân thực từ những kỳ lưu trú đã hoàn tất.</p>
-        </div>
+        <h2>Đánh giá từ khách lưu trú</h2>
         <span className="review-verified-note">
-          <SafetyCertificateOutlined /> Đặt phòng đã xác thực
+          <SafetyCertificateOutlined /> Lưu trú đã xác thực
         </span>
       </header>
       <div className="room-reviews__overview">
-        <div className="review-score-tile">
-          <StarFilled />
-          <div>
-            <span className="review-score-tile__number">
-              {summary.data?.averageRating?.toLocaleString('vi-VN', { minimumFractionDigits: 1 }) ??
-                '—'}
-            </span>
-            <span className="review-score-tile__outof"> / 5</span>
-          </div>
-          <span>
-            {summary.isPending
-              ? 'Đang tải đánh giá…'
-              : summary.isError
-                ? 'Chưa tải được điểm đánh giá'
-                : summary.data.totalReviews
-                  ? `${summary.data.totalReviews} lượt đánh giá`
-                  : 'Chưa có đánh giá'}
-          </span>
+        <div aria-live="polite">
+          <RoomReviewSummary roomTypeId={roomTypeId} />
         </div>
-        <div className="room-reviews__context">
-          <h3>Mỗi chia sẻ đều giúp chúng tôi tốt hơn</h3>
-          <p>
-            Chỉ tài khoản sở hữu đặt phòng mới có thể đánh giá, mỗi phòng một lần trong 30 ngày sau
-            khi trả phòng thực tế. Điểm hạng phòng được tổng hợp từ các đánh giá đang hiển thị.
-          </p>
-          <Link to="/account/bookings" className="review-text-link">
-            Xem đặt phòng để đánh giá <ArrowRightOutlined />
+        <div className="room-reviews__actions">
+          <details className="review-conditions">
+            <summary>
+              <InfoCircleOutlined /> Điều kiện đánh giá
+            </summary>
+            <div className="review-conditions__content">
+              <p>
+                Chỉ tài khoản sở hữu đặt phòng mới có thể đánh giá, mỗi phòng một lần trong 30 ngày
+                sau khi trả phòng thực tế.
+              </p>
+              <p>Điểm hạng phòng được tổng hợp từ các đánh giá đang hiển thị.</p>
+            </div>
+          </details>
+          <Link to="/account/bookings" className="review-text-link review-summary-action">
+            Viết đánh giá <ArrowRightOutlined />
           </Link>
         </div>
       </div>
       <div className="room-reviews__toolbar">
-        <h3>{rating ? `Đánh giá ${rating} sao` : 'Đánh giá từ khách lưu trú'}</h3>
+        <h3>{rating ? `Đánh giá ${rating} sao` : 'Nhận xét của khách'}</h3>
         <Select
           aria-label="Lọc đánh giá theo số sao"
           value={rating ?? 0}
