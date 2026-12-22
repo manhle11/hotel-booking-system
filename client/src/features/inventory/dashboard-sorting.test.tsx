@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from 'antd';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { apiClient } from '../../lib/axios';
 import { DEFAULT_STAY_POLICY } from '../../hooks/use-stay-policy';
@@ -119,8 +119,8 @@ const cases = [
     Page: PaymentMonitoringPage,
     path: '/payment-monitoring/webhook-events',
     endpoint: '/payment-monitoring/webhook-events',
-    column: 'Số lần thử',
-    key: 'attempts',
+    column: 'Tiếp nhận lúc',
+    key: 'receivedAt',
   },
   {
     Page: RefundRequestsPage,
@@ -131,11 +131,21 @@ const cases = [
   },
 ];
 
+function Navigation() {
+  const navigate = useNavigate();
+  return (
+    <>
+      <button onClick={() => navigate('/payment-monitoring/webhook-events')}>Mở nhật ký</button>
+      <button onClick={() => navigate('/payment-monitoring/payments')}>Mở giao dịch</button>
+    </>
+  );
+}
 function open(Page: typeof RoomManagementPage, path: string) {
   return render(
     <QueryClientProvider client={client}>
       <App>
         <MemoryRouter initialEntries={[path]}>
+          <Navigation />
           <Page />
         </MemoryRouter>
       </App>
@@ -191,14 +201,16 @@ it.each(cases)(
   },
 );
 
-it('keeps monitoring filters while sorting and keeps a separate sort per tab', async () => {
+it('preserves monitoring filters during sorting and resets filters when using sidebar routes', async () => {
   open(PaymentMonitoringPage, '/payment-monitoring/payments');
   const endpoint = '/payment-monitoring/payments';
   fireEvent.change(screen.getByPlaceholderText('Booking hoặc mã thanh toán'), {
     target: { value: 'BK-123' },
   });
-  fireEvent.mouseDown(screen.getByRole('combobox'));
-  fireEvent.click(await screen.findByText('Thành công'));
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Lọc trạng thái' }));
+  fireEvent.click(
+    await screen.findByText('Thành công', { selector: '.ant-select-item-option-content' }),
+  );
   fireEvent.click(screen.getByRole('columnheader', { name: /Số tiền/ }));
   await waitFor(() =>
     expect(latestParams(endpoint)).toMatchObject({
@@ -208,21 +220,20 @@ it('keeps monitoring filters while sorting and keeps a separate sort per tab', a
       page: 0,
     }),
   );
-  fireEvent.click(screen.getByRole('tab', { name: 'Sự kiện webhook' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Mở nhật ký' }));
   await waitFor(() =>
     expect(latestParams('/payment-monitoring/webhook-events')?.sort).toBeUndefined(),
   );
-  fireEvent.click(screen.getByRole('columnheader', { name: /Số lần thử/ }));
+  expect(screen.queryByRole('tab')).toBeNull();
+  fireEvent.click(screen.getByRole('columnheader', { name: /Tiếp nhận lúc/ }));
   await waitFor(() =>
-    expect(latestParams('/payment-monitoring/webhook-events')?.sort).toBe('attempts,asc'),
+    expect(latestParams('/payment-monitoring/webhook-events')?.sort).toBe('receivedAt,asc'),
   );
-  fireEvent.click(screen.getByRole('tab', { name: 'Thanh toán' }));
-  await waitFor(() =>
-    expect(screen.getByRole('columnheader', { name: /Số tiền/ }).getAttribute('aria-sort')).toBe(
-      'ascending',
-    ),
+  fireEvent.click(screen.getByRole('button', { name: 'Mở giao dịch' }));
+  expect(screen.getByPlaceholderText('Booking hoặc mã thanh toán').getAttribute('value')).toBe('');
+  expect(screen.getByRole('columnheader', { name: /Số tiền/ }).hasAttribute('aria-sort')).toBe(
+    false,
   );
-  expect(latestParams(endpoint)?.sort).toBe('amount,asc');
 });
 
 it('sends combined room filters to the server and preserves them while paging and sorting', async () => {

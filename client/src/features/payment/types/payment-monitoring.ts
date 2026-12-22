@@ -15,6 +15,8 @@ export interface MonitoringPage<T> {
 
 export interface MonitoringParams {
   sort?: string;
+  fromDate?: string;
+  toDate?: string;
   page: number;
   size: number;
   keyword?: string;

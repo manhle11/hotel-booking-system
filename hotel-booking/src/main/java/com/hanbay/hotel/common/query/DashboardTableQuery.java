@@ -3,6 +3,7 @@ package com.hanbay.hotel.common.query;
 import com.hanbay.hotel.booking.policy.HotelStayPolicy;
 import com.hanbay.hotel.common.exception.RequestValidationException;
 import com.hanbay.hotel.common.validation.PaginationValidator;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -128,9 +129,12 @@ public class DashboardTableQuery {
                          WHEN 'REFUNDED' THEN 'Đã hoàn tiền' ELSE 'Hoàn tiền một phần' END AS "status"
                 FROM payments p JOIN bookings b ON b.id = p.booking_id
                 LEFT JOIN booking_orders o ON o.id = p.order_id
-                WHERE (:status = '' OR p.status::text = :status)
+                WHERE (:financeFrom = '' OR p.created_at >= CAST(nullif(:financeFrom, '') AS timestamptz))
+                  AND (:financeUntil = '' OR p.created_at < CAST(nullif(:financeUntil, '') AS timestamptz))
+                  AND (:status = '' OR p.status::text = :status)
                   AND (:keyword = '' OR lower(p.payment_code) LIKE '%' || lower(:keyword) || '%'
-                       OR lower(coalesce(o.order_code, b.booking_code)) LIKE '%' || lower(:keyword) || '%')
+                       OR lower(b.booking_code) LIKE '%' || lower(:keyword) || '%'
+                       OR lower(coalesce(o.order_code, '')) LIKE '%' || lower(:keyword) || '%')
                 """,
                 Set.of("bookingCode", "paymentCode", "amount", "status", "createdAt", "paidAt")),
         WEBHOOKS(
@@ -151,7 +155,9 @@ public class DashboardTableQuery {
                          WHEN 'PROCESSING' THEN 'Đang xử lý' WHEN 'PROCESSED' THEN 'Đã xử lý'
                          WHEN 'FAILED' THEN 'Thất bại' ELSE 'Bỏ qua' END AS "status"
                 FROM payment_webhook_events e LEFT JOIN payments p ON p.id = e.payment_id
-                WHERE (:status = '' OR e.processing_status::text = :status)
+                WHERE (:financeFrom = '' OR e.received_at >= CAST(nullif(:financeFrom, '') AS timestamptz))
+                  AND (:financeUntil = '' OR e.received_at < CAST(nullif(:financeUntil, '') AS timestamptz))
+                  AND (:status = '' OR e.processing_status::text = :status)
                   AND (:keyword = '' OR lower(e.event_id) LIKE '%' || lower(:keyword) || '%'
                        OR lower(coalesce(p.payment_code, '')) LIKE '%' || lower(:keyword) || '%')
                 """,
@@ -167,7 +173,15 @@ public class DashboardTableQuery {
                          ELSE NULL END AS "bankAccount"
                 FROM payment_refunds r JOIN payments p ON p.id = r.payment_id
                 JOIN bookings b ON b.id = p.booking_id
-                LEFT JOIN booking_orders o ON o.id = p.order_id WHERE r.status::text = 'PENDING'
+                LEFT JOIN booking_orders o ON o.id = p.order_id
+                WHERE (:refundStatus = '' OR r.status::text = :refundStatus)
+                  AND (:financeFrom = '' OR r.requested_at >= CAST(nullif(:financeFrom, '') AS timestamptz))
+                  AND (:financeUntil = '' OR r.requested_at < CAST(nullif(:financeUntil, '') AS timestamptz))
+                  AND (:keyword = '' OR strpos(lower(p.payment_code), lower(:keyword)) > 0
+                       OR strpos(lower(b.booking_code), lower(:keyword)) > 0
+                       OR strpos(lower(coalesce(o.order_code, '')), lower(:keyword)) > 0
+                       OR strpos(lower(coalesce(r.account_holder_name, '')), lower(:keyword)) > 0
+                       OR strpos(coalesce(r.account_number, ''), :keyword) > 0)
                 """,
                 Set.of("bookingCode", "paymentCode", "amount", "bankAccount", "reason", "requestedAt", "status"));
 
@@ -232,8 +246,52 @@ public class DashboardTableQuery {
         return findPage(table, sort, page, size, params, load, getId);
     }
 
+    public <T> Page<T> findFinance(
+            Table table,
+            String sort,
+            int page,
+            int size,
+            String keyword,
+            String status,
+            LocalDate fromDate,
+            LocalDate toDate,
+            Function<List<UUID>, List<T>> load,
+            Function<T, UUID> getId) {
+        PaginationValidator.validate(page, size, 100);
+        if (table != Table.PAYMENTS && table != Table.WEBHOOKS && table != Table.REFUNDS)
+            throw new IllegalArgumentException("Not a finance table");
+        if (keyword != null && keyword.length() > 150)
+            throw new RequestValidationException("keyword", "Từ khóa tối đa 150 ký tự.");
+        if (fromDate != null && toDate != null && fromDate.isAfter(toDate))
+            throw new RequestValidationException("toDate", "Ngày kết thúc phải sau hoặc bằng ngày bắt đầu.");
+        var zone = stayPolicy.getProperties().zoneId();
+        var params = catalogDefaults(new MapSqlParameterSource())
+                .addValue("keyword", keyword == null ? "" : keyword.trim())
+                .addValue("status", status == null ? "" : status)
+                .addValue("refundStatus", status == null ? "" : status)
+                .addValue(
+                        "financeFrom",
+                        fromDate == null
+                                ? ""
+                                : fromDate.atStartOfDay(zone).toInstant().toString())
+                .addValue(
+                        "financeUntil",
+                        toDate == null
+                                ? ""
+                                : toDate.plusDays(1)
+                                        .atStartOfDay(zone)
+                                        .toInstant()
+                                        .toString())
+                .addValue("size", size)
+                .addValue("offset", (long) page * size);
+        return findPage(table, sort, page, size, params, load, getId);
+    }
+
     private MapSqlParameterSource catalogDefaults(MapSqlParameterSource params) {
-        return params.addValue("catalogSearch", "")
+        return params.addValue("financeFrom", "")
+                .addValue("financeUntil", "")
+                .addValue("refundStatus", "PENDING")
+                .addValue("catalogSearch", "")
                 .addValue("catalogStatus", "")
                 .addValue("catalogRoomTypeId", "")
                 .addValue("catalogCategoryId", "")

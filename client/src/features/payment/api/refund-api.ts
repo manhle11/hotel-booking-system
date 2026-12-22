@@ -1,6 +1,6 @@
 import { apiClient } from '../../../lib/axios';
 import type { ApiResponse } from '../../../types/api';
-import type { RefundRequest, RefundRequestPage } from '../types/refund';
+import type { RefundFilters, RefundRequest, RefundRequestPage } from '../types/refund';
 import type { RefundInformation } from '../types/refund';
 
 export async function supplyRefundDestination(
@@ -19,11 +19,18 @@ export async function getPendingRefunds(
   page: number,
   size: number,
   sort?: string,
+  filters: RefundFilters = {},
 ): Promise<RefundRequestPage> {
   const response = await apiClient.get<ApiResponse<RefundRequestPage>>(
     '/payment-monitoring/refunds',
     {
-      params: { page, size, ...(sort ? { sort } : {}) },
+      params: {
+        page,
+        size,
+        ...(sort ? { sort } : {}),
+        ...filters,
+        keyword: filters.keyword?.trim() || undefined,
+      },
     },
   );
   return response.data.data;

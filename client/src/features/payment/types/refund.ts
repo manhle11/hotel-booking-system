@@ -9,6 +9,7 @@ export interface RefundRequest {
   reason: string;
   status: 'PENDING' | 'PROCESSING' | 'SUCCESS' | 'FAILED' | 'CANCELLED';
   bankReference: string | null;
+  refundMethod?: 'BANK_TRANSFER' | null;
   bankName?: string | null;
   accountHolderName?: string | null;
   accountNumber?: string | null;
@@ -22,4 +23,11 @@ export interface RefundInformation {
   bankName: string;
   accountHolderName: string;
   accountNumber: string;
+}
+
+export interface RefundFilters {
+  keyword?: string;
+  status?: RefundRequest['status'] | 'ALL';
+  fromDate?: string;
+  toDate?: string;
 }
