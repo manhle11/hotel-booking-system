@@ -4,12 +4,12 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { App } from 'antd';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { useRoomTypeCatalog } from '../../room/api/room-type-query';
+import { useManagedRoomTypeOptions } from '../../inventory/use-room-type-options';
 import { useManagedPriceRules, usePriceRuleMutations } from '../hooks/use-price-rule-management';
 import { PriceRuleManagementPage } from './price-rule-management-page';
 
-vi.mock('../../room/api/room-type-query', () => ({
-  useRoomTypeCatalog: vi.fn(),
+vi.mock('../../inventory/use-room-type-options', () => ({
+  useManagedRoomTypeOptions: vi.fn(),
 }));
 
 vi.mock('../hooks/use-price-rule-management', () => ({
@@ -89,8 +89,8 @@ beforeEach(() => {
     dispatchEvent: vi.fn(),
   }));
   vi.clearAllMocks();
-  vi.mocked(useRoomTypeCatalog).mockReturnValue({
-    data: roomTypePage,
+  vi.mocked(useManagedRoomTypeOptions).mockReturnValue({
+    data: roomTypePage.content,
     isLoading: false,
   } as never);
   vi.mocked(usePriceRuleMutations).mockReturnValue({
@@ -135,9 +135,9 @@ describe('PriceRuleManagementPage', () => {
 
     expect(screen.getByText('Weekend surcharge Deluxe')).toBeTruthy();
     expect(screen.getByText('Deluxe')).toBeTruthy();
-    expect(screen.getByText('Cuối tuần')).toBeTruthy();
+    expect(screen.getByText('Cuối tuần · Ưu tiên 10')).toBeTruthy();
     expect(screen.getByText('+20%')).toBeTruthy();
-    expect(screen.getByText('Đang hoạt động')).toBeTruthy();
+    expect(screen.getByText('Đã bật')).toBeTruthy();
 
     expect(screen.getByRole('button', { name: /Thêm quy tắc/ })).toBeTruthy();
   });
@@ -199,7 +199,7 @@ describe('PriceRuleManagementPage', () => {
     fireEvent.mouseDown(screen.getByLabelText('Lọc loại quy tắc'));
     fireEvent.click(screen.getByText('Khuyến mãi công khai'));
     fireEvent.mouseDown(screen.getByLabelText('Lọc trạng thái quy tắc giá'));
-    fireEvent.click(screen.getByText('Ngừng hoạt động'));
+    fireEvent.click(screen.getByText('Tạm tắt'));
 
     const calls = vi.mocked(useManagedPriceRules).mock.calls;
     expect(calls.some(([params]) => params.search === 'weekend')).toBe(true);

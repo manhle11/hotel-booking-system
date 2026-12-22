@@ -1,3 +1,12 @@
+import { PictureOutlined, ReloadOutlined } from '@ant-design/icons';
+import {
+  CatalogWorkspace,
+  CatalogHeader,
+  CatalogStatus,
+  CatalogRowActions,
+  CatalogTableHint,
+  CatalogEditorDrawer,
+} from '../../components/catalog/catalog-workspace';
 import { useTableSorting } from '../../hooks/use-table-sorting';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -6,17 +15,15 @@ import {
   Alert,
   App,
   Button,
+  Card,
   Form,
   Image,
   Input,
   InputNumber,
-  Modal,
-  Popconfirm,
   Radio,
   Select,
   Space,
   Table,
-  Tag,
   Typography,
   Upload,
 } from 'antd';
@@ -66,9 +73,13 @@ const bedOptions = (['SINGLE', 'DOUBLE', 'QUEEN', 'KING'] as const).map((value) 
 
 const endpoint = '/management/room-types';
 export function RoomTypeManagementPage() {
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const queryClient = useQueryClient();
   const [page, setPage] = useState(0);
+  const [searchInput, setSearchInput] = useState('');
+  const [search, setSearch] = useState('');
+  const [categoryId, setCategoryId] = useState<string>();
+  const [status, setStatus] = useState<string>();
   const sorting = useTableSorting<ManagedRoomType>(() => setPage(0));
   const [editing, setEditing] = useState<ManagedRoomType | null | undefined>();
   const [uploading, setUploading] = useState(false);
@@ -76,11 +87,18 @@ export function RoomTypeManagementPage() {
   const images = Form.useWatch('images', form) ?? [];
   const beds: RoomTypeBed[] = Form.useWatch('beds', form) ?? [];
   const query = useQuery({
-    queryKey: ['managed-room-types', page, sorting.sort],
+    queryKey: ['managed-room-types', page, sorting.sort, search, categoryId, status],
     queryFn: async () =>
       (
         await apiClient.get<ApiResponse<PageResponse<ManagedRoomType>>>(endpoint, {
-          params: { page, size: 20, ...(sorting.sort ? { sort: sorting.sort } : {}) },
+          params: {
+            page,
+            size: 20,
+            ...(sorting.sort ? { sort: sorting.sort } : {}),
+            ...(search ? { search } : {}),
+            ...(categoryId ? { categoryId } : {}),
+            ...(status ? { status } : {}),
+          },
         })
       ).data.data,
   });
@@ -94,7 +112,6 @@ export function RoomTypeManagementPage() {
     queryKey: ['managed-room-categories'],
     queryFn: async () =>
       (await apiClient.get<ApiResponse<RoomCategory[]>>('/management/room-categories')).data.data,
-    enabled: editing !== undefined,
   });
   const refresh = async () => {
     // Map responses embed room-type details; refresh those before rebuilding maps.
@@ -177,96 +194,232 @@ export function RoomTypeManagementPage() {
     setEditing(record);
   };
   return (
-    <Space orientation="vertical" size="large" style={{ width: '100%' }}>
-      <Space style={{ justifyContent: 'space-between', width: '100%' }}>
-        <Typography.Title level={2}>Quản lý loại phòng</Typography.Title>
-        <Button type="primary" onClick={() => open(null)}>
-          Thêm loại phòng
-        </Button>
-      </Space>
-      {query.isError && (
-        <Alert
-          type="error"
-          title={query.error.message}
-          action={<Button onClick={() => query.refetch()}>Thử lại</Button>}
-        />
-      )}
-      <Table<ManagedRoomType>
-        onChange={sorting.onChange}
-        rowKey="id"
-        loading={query.isLoading}
-        dataSource={query.data?.content}
-        scroll={{ x: 800 }}
-        pagination={{
-          current: page + 1,
-          pageSize: 20,
-          total: query.data?.totalElements,
-          showSizeChanger: false,
-          onChange: (value) => setPage(value - 1),
-        }}
-        columns={[
-          {
-            title: 'Ảnh',
-            render: (_, r) =>
-              r.images[0] ? (
-                <Image width={80} height={55} style={{ objectFit: 'cover' }} src={r.images[0]} />
-              ) : (
-                'Chưa có ảnh'
-              ),
-          },
-          { title: 'Mã', ...sorting.column('code'), dataIndex: 'code' },
-          { title: 'Tên loại phòng', ...sorting.column('name'), dataIndex: 'name' },
-          { title: 'Nhóm phòng', render: (_, room) => room.category?.name ?? 'Chưa phân nhóm' },
-          {
-            title: 'Giường',
-            render: (_, room) =>
-              room.beds?.length
-                ? room.beds
-                    .map((bed) => `${bed.quantity} ${BED_TYPE_LABELS[bed.bedType]}`)
-                    .join(' + ')
-                : room.bedType || 'Chưa xác minh',
-          },
-          {
-            title: 'Giá / đêm',
-            ...sorting.column('basePrice'),
-            dataIndex: 'basePrice',
-            render: (v) => `${Number(v).toLocaleString('vi-VN')} ₫`,
-          },
-          { title: 'Số khách', ...sorting.column('maxGuests'), dataIndex: 'maxGuests' },
-          {
-            title: 'Trạng thái',
-            ...sorting.column('status'),
-            dataIndex: 'status',
-            render: (v) => (
-              <Tag color={v === 'ACTIVE' ? 'green' : 'default'}>
-                {v === 'ACTIVE' ? 'Đang kinh doanh' : 'Ngừng kinh doanh'}
-              </Tag>
-            ),
-          },
-          {
-            title: 'Thao tác',
-            render: (_, r) => (
-              <Space>
-                <Button onClick={() => open(r)}>Chi tiết / Sửa</Button>
-                <Link to={`/management/reviews?roomTypeId=${r.id}`}>
-                  <Button>Đánh giá</Button>
-                </Link>
-                <Popconfirm
-                  title="Ngừng kinh doanh loại phòng này?"
-                  description="Các phòng vật lý và lịch sử đặt phòng được giữ nguyên."
-                  onConfirm={() => remove.mutateAsync(r.id)}
-                >
-                  <Button danger disabled={r.status === 'INACTIVE'} loading={remove.isPending}>
-                    Ngừng kinh doanh
-                  </Button>
-                </Popconfirm>
-              </Space>
-            ),
-          },
-        ]}
+    <CatalogWorkspace>
+      <CatalogHeader
+        title="Hạng phòng"
+        description="Quản lý cấu hình giường, sức chứa và giá cơ bản theo hạng phòng."
+        createLabel="Thêm hạng phòng"
+        onCreate={() => open(null)}
       />
-      <Modal
-        title={editing ? 'Chi tiết loại phòng' : 'Thêm loại phòng'}
+      <Card>
+        <div className="catalog-toolbar">
+          <Input.Search
+            aria-label="Tìm hạng phòng"
+            placeholder="Tìm theo tên hoặc mã hạng phòng"
+            allowClear
+            maxLength={150}
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+            onSearch={(value) => {
+              setSearch(value.trim());
+              setPage(0);
+            }}
+          />
+          <Select
+            aria-label="Lọc nhóm phòng"
+            placeholder="Tất cả nhóm phòng"
+            allowClear
+            value={categoryId}
+            loading={categories.isLoading}
+            options={categories.data?.map((c) => ({ value: c.id, label: c.name }))}
+            onChange={(value) => {
+              setCategoryId(value);
+              setPage(0);
+            }}
+          />
+          <Select
+            aria-label="Lọc trạng thái hạng phòng"
+            placeholder="Tất cả trạng thái"
+            allowClear
+            value={status}
+            options={[
+              { value: 'ACTIVE', label: 'Đang kinh doanh' },
+              { value: 'INACTIVE', label: 'Ngừng kinh doanh' },
+            ]}
+            onChange={(value) => {
+              setStatus(value);
+              setPage(0);
+            }}
+          />
+          <Select
+            aria-label="Sắp xếp hạng phòng"
+            value={sorting.sort ?? 'default'}
+            style={{ minWidth: 190 }}
+            onChange={(value) => sorting.setSort(value === 'default' ? undefined : value)}
+            options={[
+              { value: 'default', label: 'Sắp xếp mặc định' },
+              ...[
+                ['code', 'Mã'],
+                ['name', 'Tên'],
+                ['basePrice', 'Giá'],
+                ['maxGuests', 'Sức chứa'],
+                ['status', 'Trạng thái'],
+              ].flatMap(([key, label]) => [
+                { value: `${key},asc`, label: `${label}: tăng dần` },
+                { value: `${key},desc`, label: `${label}: giảm dần` },
+              ]),
+            ]}
+          />
+          <Button
+            icon={<ReloadOutlined aria-hidden="true" />}
+            loading={query.isFetching}
+            onClick={() => void query.refetch()}
+          >
+            Làm mới
+          </Button>
+        </div>
+        <div className="catalog-summary">
+          {query.isError ? (
+            'Chưa tải được danh sách'
+          ) : (
+            <>
+              <strong>{query.data?.totalElements ?? 0}</strong> hạng phòng phù hợp
+            </>
+          )}
+        </div>
+        {query.isError && (
+          <Alert
+            type="error"
+            title={query.error.message}
+            action={<Button onClick={() => query.refetch()}>Thử lại</Button>}
+          />
+        )}
+        <CatalogTableHint />
+        <Table<ManagedRoomType>
+          onChange={sorting.onChange}
+          rowKey="id"
+          loading={query.isLoading}
+          dataSource={query.data?.content}
+          tableLayout="fixed"
+          scroll={{ x: 1030 }}
+          pagination={{
+            current: page + 1,
+            pageSize: 20,
+            total: query.data?.totalElements,
+            showSizeChanger: false,
+            onChange: (value) => setPage(value - 1),
+          }}
+          columns={[
+            {
+              title: 'Hạng phòng',
+              ...sorting.column('name'),
+              width: 320,
+              render: (_, r) => (
+                <div className="catalog-identity">
+                  {r.images[0] ? (
+                    <Image
+                      className="catalog-thumbnail"
+                      width={64}
+                      height={48}
+                      style={{ objectFit: 'cover' }}
+                      src={r.images[0]}
+                      alt={r.name}
+                    />
+                  ) : (
+                    <span
+                      className="catalog-thumbnail catalog-image-empty"
+                      aria-label="Chưa có ảnh"
+                    >
+                      <PictureOutlined aria-hidden="true" />
+                    </span>
+                  )}
+                  <div className="catalog-cell">
+                    <button className="catalog-name" onClick={() => open(r)}>
+                      {r.name}
+                    </button>
+                    <Typography.Text type="secondary">{r.code}</Typography.Text>
+                    <Typography.Text type="secondary">
+                      {r.category?.name ?? 'Chưa phân nhóm'}
+                    </Typography.Text>
+                  </div>
+                </div>
+              ),
+            },
+            {
+              title: 'Cấu hình',
+              ...sorting.column('maxGuests'),
+              width: 220,
+              render: (_, r) => (
+                <div className="catalog-cell">
+                  <span>
+                    {r.beds?.length
+                      ? r.beds.map((b) => `${b.quantity} ${BED_TYPE_LABELS[b.bedType]}`).join(' + ')
+                      : r.bedType || 'Chưa xác minh giường'}
+                  </span>
+                  <Typography.Text type="secondary">
+                    Tối đa {r.maxGuests} khách{r.areaM2 ? ` · ${r.areaM2} m²` : ''}
+                  </Typography.Text>
+                </div>
+              ),
+            },
+            {
+              title: 'Giá cơ bản / đêm',
+              ...sorting.column('basePrice'),
+              dataIndex: 'basePrice',
+              align: 'right',
+              width: 160,
+              render: (v) => (
+                <span className="catalog-money">{Number(v).toLocaleString('vi-VN')} ₫</span>
+              ),
+            },
+            {
+              title: 'Trạng thái kinh doanh',
+              ...sorting.column('status'),
+              dataIndex: 'status',
+              width: 180,
+              render: (v) => (
+                <CatalogStatus tone={v === 'ACTIVE' ? 'active' : 'paused'}>
+                  {v === 'ACTIVE' ? 'Đang kinh doanh' : 'Ngừng kinh doanh'}
+                </CatalogStatus>
+              ),
+            },
+            {
+              title: 'Thao tác',
+              fixed: 'right',
+              width: 150,
+              render: (_, r) => (
+                <CatalogRowActions
+                  name={r.name}
+                  onEdit={() => open(r)}
+                  busy={remove.isPending}
+                  items={[
+                    {
+                      key: 'reviews',
+                      label: (
+                        <Link to={`/management/reviews?roomTypeId=${r.id}`}>Đánh giá khách</Link>
+                      ),
+                    },
+                    {
+                      key: 'deactivate',
+                      danger: true,
+                      disabled: r.status === 'INACTIVE',
+                      label:
+                        r.status === 'INACTIVE' ? (
+                          <span className="catalog-menu-label">
+                            Ngừng kinh doanh<small>Hạng phòng đã ngừng kinh doanh.</small>
+                          </span>
+                        ) : (
+                          'Ngừng kinh doanh'
+                        ),
+                      onClick: () =>
+                        modal.confirm({
+                          title: `Ngừng kinh doanh ${r.name}?`,
+                          content: 'Các phòng vật lý và lịch sử đặt phòng được giữ nguyên.',
+                          okText: 'Ngừng kinh doanh',
+                          cancelText: 'Hủy',
+                          okButtonProps: { danger: true },
+                          onOk: () => remove.mutateAsync(r.id),
+                        }),
+                    },
+                  ]}
+                />
+              ),
+            },
+          ]}
+        />
+      </Card>
+      <CatalogEditorDrawer
+        title={editing ? `Hạng phòng · ${editing.name}` : 'Thêm hạng phòng'}
         open={editing !== undefined}
         onCancel={() => setEditing(undefined)}
         onOk={() => form.submit()}
@@ -277,10 +430,16 @@ export function RoomTypeManagementPage() {
         width={760}
         forceRender
       >
-        <Form form={form} layout="vertical" onFinish={(values) => save.mutate(values)}>
+        <Form
+          form={form}
+          layout="vertical"
+          disabled={save.isPending || uploading}
+          onFinish={(values) => save.mutate(values)}
+        >
+          <div className="catalog-form-section">Thông tin chung</div>
           <Form.Item
             name="code"
-            label="Mã loại phòng"
+            label="Mã hạng phòng"
             rules={[
               {
                 required: true,
@@ -293,7 +452,7 @@ export function RoomTypeManagementPage() {
           </Form.Item>
           <Form.Item
             name="name"
-            label="Tên loại phòng"
+            label="Tên hạng phòng"
             rules={[{ required: true, whitespace: true }]}
           >
             <Input maxLength={150} />
@@ -328,6 +487,7 @@ export function RoomTypeManagementPage() {
           <Form.Item name="description" label="Mô tả chi tiết">
             <Input.TextArea rows={3} maxLength={10000} />
           </Form.Item>
+          <div className="catalog-form-section">Giá & sức chứa</div>
           <Space wrap align="start">
             <Form.Item name="basePrice" label="Giá cơ bản (VND)" rules={[{ required: true }]}>
               <InputNumber min={0} precision={0} style={{ width: 180 }} />
@@ -345,7 +505,7 @@ export function RoomTypeManagementPage() {
               <InputNumber min={0.01} max={9999.99} precision={2} />
             </Form.Item>
           </Space>
-          <Typography.Paragraph strong>Đặc điểm phòng</Typography.Paragraph>
+          <div className="catalog-form-section">Đặc điểm phòng</div>
           <Form.Item name="viewType" label="Hướng nhìn">
             <Select
               placeholder="Chọn hướng nhìn"
@@ -476,6 +636,7 @@ export function RoomTypeManagementPage() {
               </>
             )}
           </Form.List>
+          <div className="catalog-form-section">Kinh doanh & tiện nghi</div>
           <Form.Item name="status" label="Trạng thái" rules={[{ required: true }]}>
             <Select
               options={[
@@ -495,6 +656,7 @@ export function RoomTypeManagementPage() {
             Tiện nghi có sẵn như Wi-Fi, TV, điều hòa được quản lý tại đây. Dịch vụ đưa đón, trang
             trí phòng và bữa ăn mua thêm được quản lý tại Dịch vụ bổ sung.
           </Typography.Paragraph>
+          <div className="catalog-form-section">Hình ảnh</div>
           <Form.Item name="images" hidden>
             <Input />
           </Form.Item>
@@ -570,7 +732,7 @@ export function RoomTypeManagementPage() {
             </Button>
           </Upload>
         </Form>
-      </Modal>
-    </Space>
+      </CatalogEditorDrawer>
+    </CatalogWorkspace>
   );
 }

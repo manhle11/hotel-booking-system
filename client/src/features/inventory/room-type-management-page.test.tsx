@@ -103,13 +103,13 @@ function mount(
 async function openCreate() {
   mount();
   await screen.findByText(legacy.code);
-  fireEvent.click(screen.getByRole('button', { name: 'Thêm loại phòng' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Thêm hạng phòng' }));
   return within(await screen.findByRole('dialog'));
 }
 
 async function openEdit(client?: QueryClient) {
   mount(client);
-  fireEvent.click(await screen.findByRole('button', { name: 'Chi tiết / Sửa' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Chỉnh sửa' }));
   return within(await screen.findByRole('dialog'));
 }
 
@@ -122,8 +122,8 @@ async function selectOption(input: HTMLElement, label: string) {
 }
 
 async function fillCreate(dialog: ReturnType<typeof within>) {
-  fireEvent.change(dialog.getByLabelText('Mã loại phòng'), { target: { value: 'DELUXE_MIXED' } });
-  fireEvent.change(dialog.getByLabelText('Tên loại phòng'), {
+  fireEvent.change(dialog.getByLabelText('Mã hạng phòng'), { target: { value: 'DELUXE_MIXED' } });
+  fireEvent.change(dialog.getByLabelText('Tên hạng phòng'), {
     target: { value: 'Deluxe hỗn hợp' },
   });
   await selectOption(dialog.getByLabelText('Nhóm phòng'), 'Deluxe');
@@ -201,8 +201,10 @@ describe('Room Type bed options', () => {
       try {
         if (action === 'deactivate') {
           mount(client);
+          await screen.findByText(legacy.code);
+          fireEvent.click(screen.getByRole('button', { name: `Thao tác khác cho ${legacy.name}` }));
+          fireEvent.click(await screen.findByRole('menuitem', { name: 'Ngừng kinh doanh' }));
           fireEvent.click(await screen.findByRole('button', { name: 'Ngừng kinh doanh' }));
-          fireEvent.click(await screen.findByRole('button', { name: 'OK' }));
           await screen.findByText('Đã ngừng kinh doanh loại phòng');
           expect(apiClient.delete).toHaveBeenCalledWith('/management/room-types/legacy-type');
         } else {

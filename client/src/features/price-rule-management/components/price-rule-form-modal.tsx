@@ -1,5 +1,6 @@
-import { DatePicker, Form, Input, InputNumber, Modal, Select, type FormInstance } from 'antd';
+import { DatePicker, Form, Input, InputNumber, Select, type FormInstance } from 'antd';
 import dayjs from 'dayjs';
+import { CatalogEditorDrawer } from '../../../components/catalog/catalog-workspace';
 import { useEffect } from 'react';
 
 import type { RoomTypeCatalogItem } from '../../room/types/room-type';
@@ -32,7 +33,7 @@ interface PriceRuleFormModalProps {
   open: boolean;
   editing: PriceRuleManagementItem | null;
   loading: boolean;
-  roomTypes: RoomTypeCatalogItem[];
+  roomTypes: (Pick<RoomTypeCatalogItem, 'id' | 'name'> & { status?: 'ACTIVE' | 'INACTIVE' })[];
   roomTypesLoading: boolean;
   onManageHolidays: () => void;
   onCancel: () => void;
@@ -81,7 +82,7 @@ export function PriceRuleFormModal({
   }, [editing, form, open]);
 
   return (
-    <Modal
+    <CatalogEditorDrawer
       title={editing ? 'Cập nhật quy tắc giá' : 'Thêm quy tắc giá'}
       open={open}
       okText={editing ? 'Lưu thay đổi' : 'Tạo quy tắc'}
@@ -90,9 +91,20 @@ export function PriceRuleFormModal({
       destroyOnHidden
       width={720}
       onCancel={onCancel}
-      onOk={() => void form.validateFields().then((values) => onSubmit(values, form))}
+      onOk={() => form.submit()}
     >
-      <Form form={form} layout="vertical" requiredMark="optional">
+      {editing && (
+        <p className="catalog-secondary">
+          Cập nhật: {dayjs(editing.updatedAt ?? editing.createdAt).format('DD/MM/YYYY HH:mm')}
+        </p>
+      )}
+      <Form
+        form={form}
+        layout="vertical"
+        requiredMark="optional"
+        disabled={loading}
+        onFinish={(values) => onSubmit(values, form)}
+      >
         {open && ruleType === 'HOLIDAY' && (
           <HolidayRuleNotice
             startDate={startDate?.format('YYYY-MM-DD')}
@@ -112,7 +124,11 @@ export function PriceRuleFormModal({
             optionFilterProp="label"
             options={roomTypes.map((roomType) => ({
               value: roomType.id,
-              label: roomType.name,
+              label:
+                roomType.status === 'INACTIVE'
+                  ? `${roomType.name} (ngừng kinh doanh)`
+                  : roomType.name,
+              disabled: roomType.status === 'INACTIVE' && editing?.roomType.id !== roomType.id,
             }))}
           />
         </Form.Item>
@@ -234,6 +250,6 @@ export function PriceRuleFormModal({
           <InputNumber<number> min={0} max={1000} precision={0} style={{ width: '100%' }} />
         </Form.Item>
       </Form>
-    </Modal>
+    </CatalogEditorDrawer>
   );
 }

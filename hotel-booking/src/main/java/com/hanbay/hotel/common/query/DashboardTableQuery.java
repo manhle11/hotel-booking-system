@@ -53,6 +53,9 @@ public class DashboardTableQuery {
                        CASE rt.status::text WHEN 'ACTIVE' THEN 'Đang kinh doanh'
                          ELSE 'Ngừng kinh doanh' END AS "status"
                 FROM room_types rt
+                WHERE (:catalogSearch = '' OR strpos(lower(rt.code || ' ' || rt.name), lower(:catalogSearch)) > 0)
+                  AND (:catalogStatus = '' OR rt.status::text = :catalogStatus)
+                  AND (:catalogCategoryId = '' OR rt.category_id::text = :catalogCategoryId)
                 """,
                 Set.of("code", "name", "basePrice", "maxGuests", "status")),
         ROOMS(
@@ -65,6 +68,10 @@ public class DashboardTableQuery {
                          WHEN 'DIRTY' THEN 'Cần dọn' WHEN 'CLEANING' THEN 'Đang dọn'
                          WHEN 'MAINTENANCE' THEN 'Bảo trì' ELSE r.status::text END AS "status"
                 FROM rooms r JOIN room_types rt ON rt.id = r.room_type_id
+                WHERE (:catalogSearch = '' OR strpos(lower(r.room_number), lower(:catalogSearch)) > 0)
+                  AND (:catalogStatus = '' OR r.status::text = :catalogStatus)
+                  AND (:catalogRoomTypeId = '' OR r.room_type_id::text = :catalogRoomTypeId)
+                  AND (:catalogFloor IS NULL OR r.floor = :catalogFloor)
                 """,
                 Set.of("roomNumber", "roomTypeName", "floor", "note", "status")),
         HOUSEKEEPING(
@@ -188,13 +195,61 @@ public class DashboardTableQuery {
             Function<List<UUID>, List<T>> load,
             Function<T, UUID> getId) {
         PaginationValidator.validate(page, size, 100);
-        String orderBy = orderBy(table, sort);
         var params = new MapSqlParameterSource()
                 .addValue("keyword", keyword == null ? "" : keyword.trim())
                 .addValue("status", status == null ? "" : status)
                 .addValue("overdueThrough", stayPolicy.overdueThrough())
                 .addValue("size", size)
                 .addValue("offset", (long) page * size);
+        return findPage(table, sort, page, size, catalogDefaults(params), load, getId);
+    }
+
+    public <T> Page<T> findInventory(
+            Table table,
+            String sort,
+            int page,
+            int size,
+            String search,
+            String status,
+            UUID roomTypeId,
+            UUID categoryId,
+            Integer floor,
+            Function<List<UUID>, List<T>> load,
+            Function<T, UUID> getId) {
+        PaginationValidator.validate(page, size, 100);
+        if (table != Table.ROOMS && table != Table.ROOM_TYPES)
+            throw new IllegalArgumentException("Not an inventory table");
+        if (search != null && search.length() > 150)
+            throw new RequestValidationException("search", "Từ khóa tối đa 150 ký tự.");
+        var params = catalogDefaults(new MapSqlParameterSource())
+                .addValue("catalogSearch", search == null ? "" : search.trim())
+                .addValue("catalogStatus", status == null ? "" : status)
+                .addValue("catalogRoomTypeId", roomTypeId == null ? "" : roomTypeId.toString())
+                .addValue("catalogCategoryId", categoryId == null ? "" : categoryId.toString())
+                .addValue("catalogFloor", floor, java.sql.Types.INTEGER)
+                .addValue("size", size)
+                .addValue("offset", (long) page * size);
+        return findPage(table, sort, page, size, params, load, getId);
+    }
+
+    private MapSqlParameterSource catalogDefaults(MapSqlParameterSource params) {
+        return params.addValue("catalogSearch", "")
+                .addValue("catalogStatus", "")
+                .addValue("catalogRoomTypeId", "")
+                .addValue("catalogCategoryId", "")
+                .addValue("catalogFloor", null, java.sql.Types.INTEGER);
+    }
+
+    private <T> Page<T> findPage(
+            Table table,
+            String sort,
+            int page,
+            int size,
+            MapSqlParameterSource params,
+            Function<List<UUID>, List<T>> load,
+            Function<T, UUID> getId) {
+        String orderBy = orderBy(table, sort);
+
         String source = " FROM (" + table.sql + ") AS visible_rows";
         Long total = jdbc.queryForObject("SELECT count(*)" + source, params, Long.class);
         List<UUID> ids = jdbc.query(

@@ -378,4 +378,71 @@ class DashboardSortingIntegrationTest {
         mvc.perform(get("/api/v1/housekeeping/rooms").param("sort", "roomNumber,asc"))
                 .andExpect(status().isForbidden());
     }
+
+    @Test
+    void roomFiltersApplyBeforeCountingAndPaginating() throws Exception {
+        mvc.perform(get("/api/v1/management/rooms")
+                        .param("status", "DIRTY")
+                        .param("sort", "roomNumber,asc")
+                        .param("size", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(2))
+                .andExpect(jsonPath("$.data.totalPages").value(2))
+                .andExpect(jsonPath("$.data.content[0].roomNumber").value("10"));
+        mvc.perform(get("/api/v1/management/rooms")
+                        .param("status", "DIRTY")
+                        .param("sort", "roomNumber,asc")
+                        .param("size", "1")
+                        .param("page", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[0].roomNumber").value("100"));
+        mvc.perform(get("/api/v1/management/rooms")
+                        .param("search", " 10 ")
+                        .param("floor", "3")
+                        .param("roomTypeId", rooms.get(2).getRoomType().getId().toString())
+                        .param("status", "DIRTY"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(1))
+                .andExpect(jsonPath("$.data.content[0].roomNumber").value("10"));
+        mvc.perform(get("/api/v1/management/rooms").param("search", "%"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(0));
+        mvc.perform(get("/api/v1/management/rooms").param("status", "INVALID")).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void roomTypeFiltersCombineCategoryStatusAndLiteralSearch() throws Exception {
+        var category = com.hanbay.hotel.room.domain.RoomCategory.builder()
+                .code("CAT-FILTER")
+                .name("Nhóm kiểm thử")
+                .build();
+        em.persist(category);
+        rooms.get(0).getRoomType().assignCategory(category);
+        rooms.get(2).getRoomType().assignCategory(category);
+        rooms.get(2).getRoomType().deactivate();
+        em.flush();
+        mvc.perform(get("/api/v1/management/room-types")
+                        .param("categoryId", category.getId().toString())
+                        .param("size", "1")
+                        .param("sort", "name,asc"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(2))
+                .andExpect(jsonPath("$.data.totalPages").value(2));
+        mvc.perform(get("/api/v1/management/room-types")
+                        .param("categoryId", category.getId().toString())
+                        .param("status", "INACTIVE")
+                        .param("search", "sOrT-2"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(1))
+                .andExpect(jsonPath("$.data.content[0].code").value("SORT-2"));
+        mvc.perform(get("/api/v1/management/room-types").param("search", " ALP "))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(1))
+                .andExpect(jsonPath("$.data.content[0].name").value("Alpha"));
+        mvc.perform(get("/api/v1/management/room-types").param("search", "%"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(0));
+        mvc.perform(get("/api/v1/management/room-types").param("search", "a".repeat(151)))
+                .andExpect(status().isBadRequest());
+    }
 }

@@ -98,7 +98,7 @@ describe('AddOnManagementPage', () => {
 
     renderPage();
 
-    fireEvent.click(screen.getByRole('button', { name: /Sửa/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Chỉnh sửa' }));
     expect(screen.getByText('Cập nhật dịch vụ bổ sung')).toBeTruthy();
     expect((screen.getByDisplayValue('AIRPORT_PICKUP') as HTMLInputElement).disabled).toBe(true);
   });

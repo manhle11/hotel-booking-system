@@ -26,6 +26,10 @@ type ListParams = {
   page?: number;
   size?: number;
   sort?: string;
+  search?: string;
+  floor?: number;
+  roomTypeId?: string;
+  categoryId?: string;
   keyword?: string;
   status?: string;
 };
@@ -48,7 +52,7 @@ beforeEach(() => {
     const data =
       url === '/stay-policy'
         ? DEFAULT_STAY_POLICY
-        : String(url).endsWith('/amenities')
+        : String(url).endsWith('/amenities') || String(url).endsWith('/room-categories')
           ? []
           : {
               content: [],
@@ -80,7 +84,7 @@ const cases = [
     Page: RoomTypeManagementPage,
     path: '/management/room-types',
     endpoint: '/management/room-types',
-    column: 'Giá / đêm',
+    column: 'Giá cơ bản / đêm',
     key: 'basePrice',
   },
   {
@@ -101,8 +105,8 @@ const cases = [
     Page: TodayDeparturesPage,
     path: '/front-desk/departures/today',
     endpoint: '/front-desk/departures/today',
-    column: 'Số khách',
-    key: 'guests',
+    column: 'Thanh toán',
+    key: 'outstandingAmount',
   },
   {
     Page: PaymentMonitoringPage,
@@ -219,4 +223,85 @@ it('keeps monitoring filters while sorting and keeps a separate sort per tab', a
     ),
   );
   expect(latestParams(endpoint)?.sort).toBe('amount,asc');
+});
+
+it('sends combined room filters to the server and preserves them while paging and sorting', async () => {
+  const endpoint = '/management/rooms';
+  const { container } = open(RoomManagementPage, endpoint);
+  await waitFor(() => expect(container.querySelector('.ant-pagination-item-2')).not.toBeNull());
+  fireEvent.click(container.querySelector('.ant-pagination-item-2')!);
+  await waitFor(() => expect(latestParams(endpoint)?.page).toBe(1));
+  const search = screen.getByPlaceholderText('Tìm theo số phòng');
+  fireEvent.change(search, { target: { value: ' 20 ' } });
+  fireEvent.click(container.querySelector('.ant-input-search-btn')!);
+  await waitFor(() => expect(latestParams(endpoint)).toMatchObject({ search: '20', page: 0 }));
+  fireEvent.change(screen.getByRole('spinbutton', { name: 'Lọc tầng' }), {
+    target: { value: '2' },
+  });
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Lọc trạng thái phòng' }));
+  fireEvent.click(
+    await screen.findByText('Bảo trì', { selector: '.ant-select-item-option-content' }),
+  );
+  await waitFor(() =>
+    expect(latestParams(endpoint)).toMatchObject({
+      search: '20',
+      floor: 2,
+      status: 'MAINTENANCE',
+      page: 0,
+    }),
+  );
+  fireEvent.click(screen.getByRole('columnheader', { name: /Số phòng/ }));
+  await waitFor(() => expect(container.querySelector('.ant-pagination-item-2')).not.toBeNull());
+  fireEvent.click(container.querySelector('.ant-pagination-item-2')!);
+  await waitFor(() =>
+    expect(latestParams(endpoint)).toMatchObject({
+      search: '20',
+      floor: 2,
+      status: 'MAINTENANCE',
+      sort: 'roomNumber,asc',
+      page: 1,
+    }),
+  );
+});
+
+it('keeps room category and business status filters with code search across server pages', async () => {
+  const defaultGet = vi.mocked(apiClient.get).getMockImplementation()!;
+  vi.mocked(apiClient.get).mockImplementation(async (url, config) => {
+    if (url === '/management/room-categories')
+      return {
+        data: { data: [{ id: 'deluxe', code: 'DELUXE', name: 'Deluxe', active: true }] },
+      } as never;
+    return defaultGet(url, config);
+  });
+  const endpoint = '/management/room-types';
+  const { container } = open(RoomTypeManagementPage, endpoint);
+  fireEvent.change(screen.getByPlaceholderText('Tìm theo tên hoặc mã hạng phòng'), {
+    target: { value: 'KING' },
+  });
+  fireEvent.click(container.querySelector('.ant-input-search-btn')!);
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Lọc nhóm phòng' }));
+  fireEvent.click(
+    await screen.findByText('Deluxe', { selector: '.ant-select-item-option-content' }),
+  );
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Lọc trạng thái hạng phòng' }));
+  fireEvent.click(
+    await screen.findByText('Ngừng kinh doanh', { selector: '.ant-select-item-option-content' }),
+  );
+  await waitFor(() =>
+    expect(latestParams(endpoint)).toMatchObject({
+      search: 'KING',
+      categoryId: 'deluxe',
+      status: 'INACTIVE',
+      page: 0,
+    }),
+  );
+  fireEvent.click(container.querySelector('.ant-pagination-item-2')!);
+  await waitFor(() =>
+    expect(latestParams(endpoint)).toMatchObject({
+      search: 'KING',
+      categoryId: 'deluxe',
+      status: 'INACTIVE',
+      page: 1,
+    }),
+  );
 });
