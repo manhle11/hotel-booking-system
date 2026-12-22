@@ -16,6 +16,4 @@ public record GuestInfo(
                         description = "Số CCCD gồm đúng 12 chữ số của khách",
                         example = "012345678901",
                         requiredMode = Schema.RequiredMode.REQUIRED)
-                @NotBlank(message = "Số CCCD không được để trống")
-                @Pattern(regexp = "^[0-9]{12}$", message = "Số CCCD phải gồm đúng 12 chữ số")
-                String identityNumber) {}
+                @NotBlank(message = "Số CCCD không được để trống") @Pattern(regexp = "^[0-9]{12}$", message = "Số CCCD phải gồm đúng 12 chữ số") String identityNumber) {}

@@ -50,6 +50,7 @@ export type ArrivalHandlingSubject = Pick<
 >;
 type Action =
   'summary' | 'estimate' | 'contact' | 'request-hold' | 'decide-hold' | 'release' | 'settlement';
+export type ArrivalQuickAction = Extract<Action, 'estimate' | 'contact' | 'request-hold'>;
 const titles: Record<Action, string> = {
   summary: 'Theo dõi khách đến',
   estimate: 'Cập nhật giờ khách đến',
@@ -62,9 +63,15 @@ const titles: Record<Action, string> = {
 export function ArrivalHandlingModal({
   arrival,
   onClose,
+  initialAction,
+  initialBookingCodes,
+  showOrderRooms = false,
 }: {
   arrival: ArrivalHandlingSubject;
   onClose: () => void;
+  initialAction?: ArrivalQuickAction;
+  initialBookingCodes?: string[];
+  showOrderRooms?: boolean;
 }) {
   const { roles } = useAuth();
   const manager = hasRouteRole(roles, ROUTE_ROLES.management);
@@ -83,9 +90,13 @@ export function ArrivalHandlingModal({
     queryFn: () => getBookingChanges(arrival.bookingCode),
     retry: false,
   });
-  const [action, setAction] = useState<Action>('summary');
-  const [scopeMode, setScopeMode] = useState<'ROOM' | 'SELECTED' | null>(null);
-  const [selectedCodes, setSelectedCodes] = useState<string[]>([arrival.bookingCode]);
+  const [action, setAction] = useState<Action>(initialAction ?? 'summary');
+  const [scopeMode, setScopeMode] = useState<'ROOM' | 'SELECTED' | null>(
+    initialBookingCodes ? (initialBookingCodes.length > 1 ? 'SELECTED' : 'ROOM') : null,
+  );
+  const [selectedCodes, setSelectedCodes] = useState<string[]>(
+    initialBookingCodes ?? [arrival.bookingCode],
+  );
   const [changeType, setChangeType] = useState<ChangeType | null>(null);
   const [expected, setExpected] = useState<Dayjs | null>(null);
   const [until, setUntil] = useState<Dayjs | null>(null);
@@ -614,6 +625,7 @@ export function ArrivalHandlingModal({
                 </Descriptions>
                 {grouped && (
                   <Collapse
+                    defaultActiveKey={showOrderRooms ? ['order-rooms'] : []}
                     items={[
                       {
                         key: 'order-rooms',

@@ -183,6 +183,97 @@ function groupPreview(checkedInLast = false): ArrivalHandling {
 }
 
 describe('xử lý khách chưa đến', () => {
+  it('uses exactly the rooms selected on the order card for a shared contact', async () => {
+    const grouped = {
+      ...preview,
+      orderCode: 'ORD-SELECTED',
+      roomCount: 3,
+      orderRooms: [arrival.bookingCode, 'BK-SECOND', 'BK-THIRD'].map((bookingCode, index) => ({
+        bookingCode,
+        orderRoomNumber: index + 1,
+        roomTypeName: 'Deluxe',
+        bookingStatus: 'CONFIRMED' as const,
+        expectedAt: null,
+        receptionDeadline: preview.cutoff,
+        departureDeadline: preview.departureDeadline,
+        holdUntil: null,
+        holdRequestedUntil: null,
+        canManageArrival: true,
+      })),
+    };
+    vi.mocked(getArrivalHandling).mockResolvedValue(grouped);
+    vi.mocked(recordContactResult).mockResolvedValue(grouped);
+    render(
+      <QueryClientProvider client={client}>
+        <App>
+          <MemoryRouter>
+            <ArrivalHandlingModal
+              arrival={arrival}
+              onClose={vi.fn()}
+              initialAction="contact"
+              initialBookingCodes={[arrival.bookingCode, 'BK-SECOND']}
+            />
+          </MemoryRouter>
+        </App>
+      </QueryClientProvider>,
+    );
+    await screen.findByRole('button', { name: 'Lưu liên hệ' });
+    await choose('Kết quả liên hệ', 'Không nghe máy / chưa phản hồi');
+    fireEvent.change(screen.getByLabelText('Ghi chú liên hệ'), {
+      target: { value: 'Đã gọi đại diện hai phòng' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu liên hệ' }));
+    await waitFor(() =>
+      expect(recordContactResult).toHaveBeenCalledWith(arrival.bookingCode, {
+        channel: 'PHONE',
+        outcome: 'NO_ANSWER',
+        note: 'Đã gọi đại diện hai phòng',
+        bookingCodes: [arrival.bookingCode, 'BK-SECOND'],
+      }),
+    );
+  });
+
+  it('requires scope review if a selected room was already checked in before the drawer loads', async () => {
+    vi.mocked(getArrivalHandling).mockResolvedValue({
+      ...preview,
+      orderCode: 'ORD-STALE',
+      roomCount: 2,
+      orderRooms: [arrival.bookingCode, 'BK-CHECKED-IN'].map((bookingCode, index) => ({
+        bookingCode,
+        orderRoomNumber: index + 1,
+        roomTypeName: 'Deluxe',
+        bookingStatus: index ? 'CHECKED_IN' : 'CONFIRMED',
+        expectedAt: null,
+        receptionDeadline: preview.cutoff,
+        departureDeadline: preview.departureDeadline,
+        holdUntil: null,
+        holdRequestedUntil: null,
+        canManageArrival: !index,
+      })),
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <App>
+          <MemoryRouter>
+            <ArrivalHandlingModal
+              arrival={arrival}
+              onClose={vi.fn()}
+              initialAction="contact"
+              initialBookingCodes={[arrival.bookingCode, 'BK-CHECKED-IN']}
+            />
+          </MemoryRouter>
+        </App>
+      </QueryClientProvider>,
+    );
+    await screen.findByRole('radio', { name: /Các phòng cùng đơn đã chọn/ });
+    expect(screen.getByRole('button', { name: 'Lưu liên hệ' })).toHaveProperty('disabled', true);
+    expect(screen.getByRole('combobox', { name: 'Kết quả liên hệ' })).toHaveProperty(
+      'disabled',
+      true,
+    );
+    expect(recordContactResult).not.toHaveBeenCalled();
+  });
+
   it('keeps the no-show confirmation in the drawer footer while reviewing the decision', async () => {
     await open();
     const button = screen.getByRole('button', { name: 'Xác nhận không đến' });

@@ -1,54 +1,51 @@
-import { ReloadOutlined, TeamOutlined, WarningOutlined } from '@ant-design/icons';
+import { ReloadOutlined, TeamOutlined } from '@ant-design/icons';
 import {
   Alert,
   Button,
-  Card,
   DatePicker,
   Empty,
   Input,
   Select,
   Space,
-  Table,
-  Tag,
+  Spin,
+  Pagination,
   Tabs,
   Typography,
-  type TableColumnsType,
 } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
 import { useAuth } from '../../authentication/providers/auth-context';
 import { hasRouteRole, ROUTE_ROLES } from '../../../routes/route-access';
-import { useArrivals } from '../api/front-desk-query';
-import type { TodayArrival, ArrivalView } from '../types/today-arrivals';
+import { useArrivalOrders } from '../api/front-desk-query';
+import type { TodayArrival, ArrivalWorkView } from '../types/today-arrivals';
 import type { ArrivalReason } from '../types/arrival-handling';
 import {
   ArrivalHandlingModal,
   type ArrivalHandlingSubject,
 } from '../components/arrival-handling-modal';
 import { getCheckInBookingContext } from '../../booking/api/booking-api';
-import { formatHotelDateTime, hotelToday, HOTEL_TIME_ZONE } from '../../../utils/hotel-time';
-import { nextArrivalAction, reasonLabels, outcomeLabels } from '../arrival-presentation';
-import { BookingReference, FrontDeskWorkspaceHeader } from '../components/front-desk-workspace';
+import { hotelToday, HOTEL_TIME_ZONE } from '../../../utils/hotel-time';
+import { reasonLabels } from '../arrival-presentation';
+import { FrontDeskWorkspaceHeader } from '../components/front-desk-workspace';
+import { ArrivalOrderCard, type ArrivalOrderOpenOptions } from '../components/arrival-order-card';
 import './today-arrivals-page.css';
 
 const { Text } = Typography;
 const PAGE_SIZE = 20;
-const statuses: Record<string, string> = {
-  CONFIRMED: 'Chờ khách đến',
-  CHECKED_IN: 'Đã nhận phòng',
-  CHECKED_OUT: 'Đã trả phòng',
-  NO_SHOW: 'Đã đóng không đến',
-  CANCELLED: 'Đã hủy theo yêu cầu',
-};
 export function TodayArrivalsPage() {
   const { roles } = useAuth();
   const canCheckIn = hasRouteRole(roles, ROUTE_ROLES.reception);
-  const [view, setView] = useState<ArrivalView>('waiting');
+  const [view, setView] = useState<ArrivalWorkView>('waiting');
   const [reason, setReason] = useState<ArrivalReason | undefined>();
   const [page, setPage] = useState(0);
   const [resolvedRange, setResolvedRange] = useState<[Dayjs, Dayjs] | null>(null);
   const [selectedArrival, setSelectedArrival] = useState<ArrivalHandlingSubject | null>(null);
+  const [detailOptions, setDetailOptions] = useState<ArrivalOrderOpenOptions>({});
+  const [expandedKeys, setExpandedKeys] = useState<Set<string>>(() => new Set());
+  function openArrival(arrival: TodayArrival, options: ArrivalOrderOpenOptions = {}) {
+    setDetailOptions(options);
+    setSelectedArrival(arrival);
+  }
   const [lookupBusy, setLookupBusy] = useState(false);
   const [lookupError, setLookupError] = useState<string | null>(null);
   async function lookup(code: string) {
@@ -56,6 +53,7 @@ export function TodayArrivalsPage() {
     setLookupBusy(true);
     setLookupError(null);
     try {
+      setDetailOptions({});
       setSelectedArrival(await getCheckInBookingContext(code.trim()));
     } catch (error) {
       setLookupError(error instanceof Error ? error.message : 'Không tra cứu được booking.');
@@ -63,7 +61,7 @@ export function TodayArrivalsPage() {
       setLookupBusy(false);
     }
   }
-  const arrivalsQuery = useArrivals(
+  const arrivalsQuery = useArrivalOrders(
     {
       page,
       size: PAGE_SIZE,
@@ -94,133 +92,6 @@ export function TodayArrivalsPage() {
     page > Math.max(0, arrivalsQuery.data.totalPages - 1)
   )
     setPage(Math.max(0, arrivalsQuery.data.totalPages - 1));
-  const columns: TableColumnsType<TodayArrival> = [
-    {
-      title: 'Khách / đặt phòng',
-      key: 'guest',
-      width: 240,
-      render: (_, b) => (
-        <div className="front-desk-cell">
-          {b.primaryGuest ? (
-            <>
-              <Text strong>{b.primaryGuest.fullName}</Text>
-              <Text type="secondary">
-                {b.primaryGuest.phone ?? b.primaryGuest.email ?? 'Chưa có liên hệ'}
-              </Text>
-            </>
-          ) : (
-            <Tag icon={<WarningOutlined />} color="warning">
-              Thiếu thông tin khách
-            </Tag>
-          )}
-          <BookingReference code={b.bookingCode} />
-          {b.orderCode && (
-            <>
-              <BookingReference code={b.orderCode} />
-              <Text type="secondary">
-                Phòng {b.orderRoomNumber ?? '—'}/{b.roomCount}
-              </Text>
-            </>
-          )}
-        </div>
-      ),
-    },
-    {
-      title: 'Phòng / kỳ ở',
-      key: 'stay',
-      width: 210,
-      render: (_, b) => (
-        <div className="front-desk-cell">
-          <Text strong>{b.roomType.name}</Text>
-          <Text>Nhận: {dayjs(b.checkInDate).format('DD/MM/YYYY')}</Text>
-          <Text>Trả: {dayjs(b.checkOutDate).format('DD/MM/YYYY')}</Text>
-          <Text type="secondary">
-            {b.adultCount} người lớn · {b.childCount} trẻ em
-          </Text>
-        </div>
-      ),
-    },
-    {
-      title: 'Theo dõi tiếp nhận',
-      key: 'tracking',
-      width: 250,
-      render: (_, b) => (
-        <div className="front-desk-cell">
-          {b.progress?.expectedAt ? (
-            <Text>Hẹn: {formatHotelDateTime(b.progress.expectedAt, b.zone)}</Text>
-          ) : (
-            <Text type="secondary">Chưa có giờ hẹn</Text>
-          )}
-          {b.progress && (
-            <Text>Hạn: {formatHotelDateTime(b.progress.receptionDeadline, b.zone)}</Text>
-          )}
-          {b.progress?.lastContactAt ? (
-            <Text type="secondary" title={b.progress.lastContactNote ?? undefined}>
-              Liên hệ: {formatHotelDateTime(b.progress.lastContactAt, b.zone)}
-              {b.progress.lastContactOutcome &&
-                ` · ${outcomeLabels[b.progress.lastContactOutcome]}`}
-            </Text>
-          ) : (
-            <Text type="secondary">Chưa ghi nhận liên hệ</Text>
-          )}
-          {view === 'resolved' && b.resolvedAt && (
-            <Text type="secondary">
-              <span>Thời điểm xử lý</span>: <span>{formatHotelDateTime(b.resolvedAt, b.zone)}</span>
-            </Text>
-          )}
-        </div>
-      ),
-    },
-    {
-      title: 'Trạng thái / cần làm',
-      key: 'action',
-      width: 210,
-      render: (_, b) => (
-        <div className="front-desk-cell" title={nextArrivalAction(b.progress)}>
-          <Tag
-            color={
-              b.bookingStatus === 'CONFIRMED'
-                ? 'blue'
-                : b.bookingStatus === 'CHECKED_IN' || b.bookingStatus === 'CHECKED_OUT'
-                  ? 'green'
-                  : 'default'
-            }
-          >
-            {statuses[b.bookingStatus] ?? b.bookingStatus}
-          </Tag>
-          {b.progress?.reasons.map((r) => (
-            <Text key={r} type="warning">
-              {reasonLabels[r]}
-            </Text>
-          ))}
-          {b.progress?.holdPending && !b.progress.reasons.includes('HOLD_REQUEST') && (
-            <Tag color="orange">Chờ duyệt nhận sau hạn</Tag>
-          )}
-          {!b.progress?.reasons.length && (
-            <Text type="secondary">{nextArrivalAction(b.progress)}</Text>
-          )}
-        </div>
-      ),
-    },
-    {
-      title: 'Thao tác',
-      key: 'buttons',
-      fixed: 'right',
-      width: 150,
-      render: (_, b) => (
-        <Space orientation="vertical" size={8}>
-          {canCheckIn && b.progress?.canReceive && (
-            <Link to={`/front-desk/check-in?bookingCode=${encodeURIComponent(b.bookingCode)}`}>
-              <Button type="primary">Nhận phòng</Button>
-            </Link>
-          )}
-          <Button onClick={() => setSelectedArrival(b)}>
-            {view === 'resolved' ? 'Xem kết quả' : 'Xử lý khách'}
-          </Button>
-        </Space>
-      ),
-    },
-  ];
   return (
     <main className="front-desk-workspace today-arrivals-page">
       <FrontDeskWorkspaceHeader
@@ -249,7 +120,7 @@ export function TodayArrivalsPage() {
       <Tabs
         activeKey={view}
         onChange={(key) => {
-          setView(key as ArrivalView);
+          setView(key as ArrivalWorkView);
           setPage(0);
           setReason(undefined);
         }}
@@ -307,13 +178,12 @@ export function TodayArrivalsPage() {
           ]}
         />
       )}
-      <Card>
+      <section className="arrival-orders-list" aria-label="Danh sách đặt phòng">
         {!arrivalsQuery.isLoading && !arrivalsQuery.isError && (
           <div className="today-arrivals-page__summary">
             <TeamOutlined />
             <Text>
-              Tổng cộng <Text strong>{arrivalsQuery.data?.totalElements ?? 0}</Text> booking trong
-              nhóm
+              Tổng cộng <Text strong>{arrivalsQuery.data?.totalElements ?? 0}</Text> đơn đặt phòng
             </Text>
           </div>
         )}
@@ -334,28 +204,60 @@ export function TodayArrivalsPage() {
             <Button onClick={() => void arrivalsQuery.refetch()}>Làm mới</Button>
           </Empty>
         ) : (
-          <Table<TodayArrival>
-            columns={columns}
-            dataSource={arrivalsQuery.data?.content ?? []}
-            rowKey="bookingId"
-            loading={arrivalsQuery.isLoading || arrivalsQuery.isPlaceholderData}
-            pagination={{
-              current: page + 1,
-              pageSize: PAGE_SIZE,
-              total: arrivalsQuery.data?.totalElements ?? 0,
-              showSizeChanger: false,
-              hideOnSinglePage: true,
-              onChange: (next) => setPage(next - 1),
-            }}
-            tableLayout="fixed"
-            scroll={{ x: 1060 }}
-          />
+          <>
+            <Space wrap className="arrival-orders__controls">
+              <Button
+                onClick={() =>
+                  setExpandedKeys(new Set(arrivalsQuery.data?.content.map((order) => order.key)))
+                }
+              >
+                Mở tất cả
+              </Button>
+              <Button onClick={() => setExpandedKeys(new Set())}>Thu gọn tất cả</Button>
+              <Text type="secondary">Mở từng đơn để xem và xử lý các phòng.</Text>
+            </Space>
+            {arrivalsQuery.isLoading ? (
+              <Spin />
+            ) : (
+              arrivalsQuery.data?.content.map((order) => (
+                <ArrivalOrderCard
+                  key={order.key}
+                  order={order}
+                  expanded={expandedKeys.has(order.key)}
+                  onToggle={() =>
+                    setExpandedKeys((previous) => {
+                      const next = new Set(previous);
+                      if (next.has(order.key)) next.delete(order.key);
+                      else next.add(order.key);
+                      return next;
+                    })
+                  }
+                  view={view}
+                  canCheckIn={canCheckIn}
+                  loading={arrivalsQuery.isPlaceholderData}
+                  onOpen={openArrival}
+                />
+              ))
+            )}
+            <Pagination
+              current={page + 1}
+              pageSize={PAGE_SIZE}
+              total={arrivalsQuery.data?.totalElements ?? 0}
+              showSizeChanger={false}
+              hideOnSinglePage
+              onChange={(next) => setPage(next - 1)}
+              showTotal={(total) => `Tổng ${total} đơn đặt phòng`}
+            />
+          </>
         )}
-      </Card>
+      </section>
       {selectedArrival && (
         <ArrivalHandlingModal
-          key={selectedArrival.bookingCode}
+          key={`${selectedArrival.bookingCode}:${detailOptions.action ?? 'summary'}:${detailOptions.bookingCodes?.join(',') ?? ''}`}
           arrival={selectedArrival}
+          initialAction={detailOptions.action}
+          initialBookingCodes={detailOptions.bookingCodes}
+          showOrderRooms={detailOptions.showOrderRooms}
           onClose={() => setSelectedArrival(null)}
         />
       )}
