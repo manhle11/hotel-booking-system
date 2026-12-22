@@ -23,6 +23,12 @@ import {
 import type { Dayjs } from 'dayjs';
 import { useHotelPolicy } from '../../../hooks/use-stay-policy';
 
+import { BookingDigitsInput } from '../components/booking-digits-input';
+import {
+  CCCD_PATTERN,
+  VIETNAM_MOBILE_PATTERN,
+  normalizeBookingPhone,
+} from '../utils/guest-contact';
 import { addOnUnitLabel } from '../types/addon-unit';
 import { MealQuantityCalculator } from '../components/meal-quantity-calculator';
 import type { MealQuantityInput } from '../utils/meal-quantity';
@@ -96,25 +102,43 @@ export function GuestInformationPage(props: GuestInformationPageProps) {
                   label="Số điện thoại"
                   name="phone"
                   rules={[
-                    { pattern: /^0\d{9}$/, message: 'Số điện thoại gồm 10 số và bắt đầu bằng 0.' },
+                    {
+                      pattern: VIETNAM_MOBILE_PATTERN,
+                      message: 'Số di động cần đủ 10 chữ số, bắt đầu bằng 03, 05, 07, 08 hoặc 09.',
+                    },
                   ]}
                 >
-                  <Input size="large" inputMode="tel" placeholder="090 000 0000" maxLength={10} />
+                  <BookingDigitsInput
+                    size="large"
+                    type="tel"
+                    autoComplete="tel-national"
+                    normalize={normalizeBookingPhone}
+                    placeholder="0912345678"
+                    maxLength={10}
+                    disabled={props.submitting}
+                  />
                 </Form.Item>
               </Col>
               <Col xs={24} md={12}>
                 <Form.Item
-                  label="CCCD / giấy tờ tùy thân"
+                  label="Số CCCD"
                   name="identityNumber"
                   rules={[
                     {
                       required: true,
                       whitespace: true,
-                      message: 'Vui lòng nhập giấy tờ tùy thân.',
+                      message: 'Vui lòng nhập số CCCD.',
                     },
+                    { pattern: CCCD_PATTERN, message: 'Số CCCD phải gồm đúng 12 chữ số.' },
                   ]}
                 >
-                  <Input size="large" placeholder="012345678901" />
+                  <BookingDigitsInput
+                    size="large"
+                    placeholder="Nhập đủ 12 chữ số CCCD"
+                    maxLength={12}
+                    autoComplete="off"
+                    disabled={props.submitting}
+                  />
                 </Form.Item>
               </Col>
             </Row>

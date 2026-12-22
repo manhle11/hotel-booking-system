@@ -15,6 +15,7 @@ import com.hanbay.hotel.payment.exception.WebhookEventNotFoundException;
 import com.hanbay.hotel.payment.repository.PaymentRepository;
 import com.hanbay.hotel.payment.repository.PaymentWebhookEventRepository;
 import com.hanbay.hotel.payment.service.PaymentMonitoringService;
+import java.time.LocalDate;
 import java.util.Map;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -99,6 +100,54 @@ public class PaymentMonitoringServiceImpl implements PaymentMonitoringService {
                         size,
                         keyword,
                         status == null ? "" : status.name(),
+                        webhookEventRepository::findAllById,
+                        PaymentWebhookEvent::getId)
+                .map(this::toWebhookResponse));
+    }
+
+    @Override
+    public PageResponse<MonitoredPaymentResponse> getPayments(
+            int page,
+            int size,
+            String keyword,
+            PaymentStatus status,
+            String sort,
+            LocalDate fromDate,
+            LocalDate toDate) {
+        return PageResponse.from(tableQuery
+                .findFinance(
+                        DashboardTableQuery.Table.PAYMENTS,
+                        sort == null || sort.isBlank() ? "createdAt,desc" : sort,
+                        page,
+                        size,
+                        keyword,
+                        status == null ? "" : status.name(),
+                        fromDate,
+                        toDate,
+                        paymentRepository::findAllById,
+                        Payment::getId)
+                .map(this::toPaymentResponse));
+    }
+
+    @Override
+    public PageResponse<MonitoredWebhookEventResponse> getWebhookEvents(
+            int page,
+            int size,
+            String keyword,
+            WebhookProcessingStatus status,
+            String sort,
+            LocalDate fromDate,
+            LocalDate toDate) {
+        return PageResponse.from(tableQuery
+                .findFinance(
+                        DashboardTableQuery.Table.WEBHOOKS,
+                        sort == null || sort.isBlank() ? "receivedAt,desc" : sort,
+                        page,
+                        size,
+                        keyword,
+                        status == null ? "" : status.name(),
+                        fromDate,
+                        toDate,
                         webhookEventRepository::findAllById,
                         PaymentWebhookEvent::getId)
                 .map(this::toWebhookResponse));

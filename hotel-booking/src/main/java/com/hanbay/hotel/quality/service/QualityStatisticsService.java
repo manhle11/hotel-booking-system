@@ -345,6 +345,62 @@ public class QualityStatisticsService {
                                 rs.getString("top_issue")));
     }
 
+    public List<AspectSummary> aspectSummary(LocalDate from, LocalDate to) {
+        var scope = access.analytics();
+        return store.jdbc()
+                .query(
+                        """
+                WITH feedback AS (
+                    SELECT aspect_code,SUM(pos) AS pos,SUM(neg) AS neg,SUM(neu) AS neu
+                    FROM mv_qm_aspect_daily WHERE day BETWEEN :fromDay AND :toDay GROUP BY aspect_code
+                ), active_tickets AS (
+                    SELECT t.* FROM qm_ticket t WHERE t.status IN ('OPEN','IN_PROGRESS') AND
+                """
+                                + QualityRepository.ticketScope()
+                                + """
+                ), ticket_aspects AS (
+                    SELECT t.id,t.aspect_code FROM active_tickets t WHERE t.aspect_code IS NOT NULL
+                    UNION
+                    SELECT t.id,a.aspect_code FROM active_tickets t JOIN qm_review_aspect a ON a.review_id=t.review_id
+                    WHERE t.aspect_code IS NULL AND COALESCE(a.corrected_sentiment,a.sentiment)='NEGATIVE'
+                    UNION
+                    SELECT t.id,a.aspect_code FROM active_tickets t JOIN qm_ticket_review tr ON tr.ticket_id=t.id
+                    JOIN qm_review_aspect a ON a.review_id=tr.review_id
+                    WHERE t.aspect_code IS NULL AND COALESCE(a.corrected_sentiment,a.sentiment)='NEGATIVE'
+                ), work AS (
+                    SELECT a.aspect_code,
+                        COUNT(*) FILTER (WHERE t.status='OPEN') AS opened,
+                        COUNT(*) FILTER (WHERE t.status='IN_PROGRESS') AS progressing,
+                        COUNT(*) FILTER (WHERE t.sla_due_at<:now) AS overdue
+                    FROM ticket_aspects a JOIN active_tickets t ON t.id=a.id GROUP BY a.aspect_code
+                )
+                SELECT c.code,c.label_vi,c.department_id,c.is_critical,d.name_vi,
+                    COALESCE(f.pos,0) AS pos,COALESCE(f.neg,0) AS neg,COALESCE(f.neu,0) AS neu,
+                    COALESCE(w.opened,0) AS opened,COALESCE(w.progressing,0) AS progressing,COALESCE(w.overdue,0) AS overdue
+                FROM qm_aspect_catalog c JOIN qm_department d ON d.id=c.department_id
+                LEFT JOIN feedback f ON f.aspect_code=c.code LEFT JOIN work w ON w.aspect_code=c.code
+                WHERE c.active AND d.active AND (:global OR c.department_id=:dept)
+                ORDER BY COALESCE(f.neg,0) DESC,c.label_vi,c.code
+                """,
+                        range(scope, from, to),
+                        (rs, n) -> {
+                            long pos = rs.getLong("pos"), neg = rs.getLong("neg"), neu = rs.getLong("neu");
+                            return new AspectSummary(
+                                    rs.getString("code"),
+                                    rs.getString("label_vi"),
+                                    rs.getObject("department_id", UUID.class),
+                                    rs.getString("name_vi"),
+                                    rs.getBoolean("is_critical"),
+                                    pos,
+                                    neg,
+                                    neu,
+                                    score(pos, neg, neu),
+                                    rs.getLong("opened"),
+                                    rs.getLong("progressing"),
+                                    rs.getLong("overdue"));
+                        });
+    }
+
     public AspectDetail aspect(String code, LocalDate from, LocalDate to) {
         Scope scope = access.analytics();
         Catalog catalog = store.catalog().stream()

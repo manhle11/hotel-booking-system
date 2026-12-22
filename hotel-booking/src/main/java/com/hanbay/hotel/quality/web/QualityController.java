@@ -68,6 +68,12 @@ public class QualityController {
         return ApiResponse.success(statistics.scores(start(from, to), end(to), groupBy, department, null));
     }
 
+    @GetMapping("/aspects/summary")
+    public ApiResponse<List<AspectSummary>> aspectSummary(
+            @RequestParam(required = false) LocalDate from, @RequestParam(required = false) LocalDate to) {
+        return ApiResponse.success(statistics.aspectSummary(start(from, to), end(to)));
+    }
+
     @GetMapping("/aspects/{code}")
     public ApiResponse<AspectDetail> aspect(
             @PathVariable String code,
@@ -149,9 +155,11 @@ public class QualityController {
             @RequestParam(required = false) LocalDate from,
             @RequestParam(required = false) LocalDate to,
             @RequestParam(required = false) UUID department,
+            @RequestParam(required = false) String aspect,
+            @RequestParam(defaultValue = "false") boolean activeOnly,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
-        return ApiResponse.success(tickets.list(status, page, size, from, to, department));
+        return ApiResponse.success(tickets.list(status, page, size, from, to, department, aspect, activeOnly));
     }
 
     @GetMapping("/tickets/{id}")

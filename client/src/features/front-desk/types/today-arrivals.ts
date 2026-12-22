@@ -47,3 +47,16 @@ export interface TodayArrivalsParams {
 }
 
 export type TodayArrivalsPage = PageResponse<TodayArrival>;
+
+/** Each page contains whole orders; legacy bookings without an order remain separate entries. */
+export interface ArrivalOrderWork {
+  key: string;
+  orderCode: string | null;
+  contact: PrimaryGuestSummary | null;
+  matchedBookingIds: string[];
+  rooms: TodayArrival[];
+  zone: string;
+  serverNow: string;
+}
+export type ArrivalOrdersPage = PageResponse<ArrivalOrderWork>;
+export type ArrivalWorkView = Exclude<ArrivalView, 'today' | 'overdue'>;

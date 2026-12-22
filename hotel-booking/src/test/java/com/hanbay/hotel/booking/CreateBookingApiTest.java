@@ -1,6 +1,7 @@
 package com.hanbay.hotel.booking;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -18,6 +19,8 @@ import com.hanbay.hotel.room.exception.RoomTypeNotFoundException;
 import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -112,6 +115,17 @@ class CreateBookingApiTest {
                 .andExpect(jsonPath("$.errors['guestInfo.email']").exists())
                 .andExpect(jsonPath("$.errors['guestInfo.phone']").exists())
                 .andExpect(jsonPath("$.errors['guestInfo.identityNumber']").exists());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"1", "01234567890", "0123456789012", "01234567890a"})
+    void returns400ForInvalidCccd(String identityNumber) throws Exception {
+        mockMvc.perform(post("/api/v1/bookings")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(validJson().replace("012345678901", identityNumber)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors['guestInfo.identityNumber']").exists());
+        verifyNoInteractions(bookingService);
     }
 
     @Test

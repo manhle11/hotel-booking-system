@@ -213,6 +213,52 @@ class ArrivalHandlingSecurityIntegrationTest {
                 .andExpect(status().isBadRequest());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"RECEPTIONIST", "MANAGER"})
+    void frontDeskCanReadOrdersWithoutChangingTheLegacyWorkEndpoint(String role) throws Exception {
+        authenticate(role);
+        mvc.perform(get("/api/v1/front-desk/arrivals/work/orders")
+                        .param("group", "RESOLVED")
+                        .param("resolvedFrom", "2026-11-01")
+                        .param("resolvedTo", "2026-11-15")
+                        .param("page", "1")
+                        .param("size", "10")
+                        .header("Authorization", "Bearer test"))
+                .andExpect(status().isOk());
+        verify(work)
+                .listOrders(
+                        ArrivalProgress.Group.RESOLVED,
+                        null,
+                        LocalDate.of(2026, 11, 1),
+                        LocalDate.of(2026, 11, 15),
+                        1,
+                        10);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"GUEST", "ADMIN", "HOUSEKEEPER"})
+    void unrelatedRolesCannotReadGroupedOrders(String role) throws Exception {
+        authenticate(role);
+        mvc.perform(get("/api/v1/front-desk/arrivals/work/orders").header("Authorization", "Bearer test"))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(work);
+    }
+
+    @Test
+    void groupedOrdersRejectAnonymousAndMalformedFilters() throws Exception {
+        mvc.perform(get("/api/v1/front-desk/arrivals/work/orders")).andExpect(status().isUnauthorized());
+        authenticate("MANAGER");
+        mvc.perform(get("/api/v1/front-desk/arrivals/work/orders")
+                        .param("group", "WRONG")
+                        .header("Authorization", "Bearer test"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/api/v1/front-desk/arrivals/work/orders")
+                        .param("resolvedFrom", "01/11/2026")
+                        .header("Authorization", "Bearer test"))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(work);
+    }
+
     @Test
     void holdDecisionsRequireManagerAndValidatedBody() throws Exception {
         String body = "{\"requestedUntil\":\"2026-11-13T02:00:00Z\",\"approve\":false,\"note\":\"Không chấp thuận\"}";

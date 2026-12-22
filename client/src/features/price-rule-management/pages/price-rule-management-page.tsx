@@ -1,4 +1,4 @@
-import { EditOutlined, PlusOutlined, ReloadOutlined, ThunderboltOutlined } from '@ant-design/icons';
+import { ReloadOutlined } from '@ant-design/icons';
 import type { TableProps } from 'antd';
 import {
   Alert,
@@ -6,27 +6,30 @@ import {
   Button,
   Card,
   Empty,
-  Flex,
   Input,
   Pagination,
   Select,
-  Space,
   Table,
-  Tag,
   Typography,
   type FormInstance,
 } from 'antd';
 import dayjs from 'dayjs';
 import { useEffect, useMemo, useState } from 'react';
 
-import { useRoomTypeCatalog } from '../../room/api/room-type-query';
+import { useManagedRoomTypeOptions } from '../../inventory/use-room-type-options';
+import {
+  CatalogWorkspace,
+  CatalogHeader,
+  CatalogStatus,
+  CatalogRowActions,
+  CatalogTableHint,
+  CatalogSort,
+} from '../../../components/catalog/catalog-workspace';
 import type { ApiClientError } from '../../../types/api';
 import { HolidayCalendarManager } from '../components/holiday-calendar-manager';
 import { PriceRuleFormModal } from '../components/price-rule-form-modal';
 import { useManagedPriceRules, usePriceRuleMutations } from '../hooks/use-price-rule-management';
 import type {
-  AdjustmentDirection,
-  AdjustmentType,
   PriceRuleFormValues,
   PriceRuleManagementItem,
   RuleType,
@@ -35,7 +38,6 @@ import {
   getPriceRuleErrorMessage,
   getPriceRuleFieldErrors,
 } from '../utils/price-rule-error-mapper';
-import './price-rule-management-page.css';
 
 const PAGE_SIZE = 10;
 const money = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' });
@@ -45,16 +47,6 @@ const ruleTypeLabels: Record<RuleType, string> = {
   HOLIDAY: 'Ngày lễ',
   SEASONAL: 'Mùa cao/thấp điểm',
   PROMOTION: 'Khuyến mãi công khai',
-};
-
-const adjustmentTypeLabels: Record<AdjustmentType, string> = {
-  FIXED: 'Cố định',
-  PERCENTAGE: 'Phần trăm',
-};
-
-const adjustmentDirectionLabels: Record<AdjustmentDirection, string> = {
-  INCREASE: 'Tăng giá',
-  DISCOUNT: 'Giảm giá',
 };
 
 const ruleTypeOptions = [
@@ -91,12 +83,7 @@ export function PriceRuleManagementPage() {
     [active, page, roomTypeId, ruleType, search, sort],
   );
   const priceRulesQuery = useManagedPriceRules(params);
-  const roomTypesQuery = useRoomTypeCatalog({
-    page: 0,
-    size: 100,
-    sortBy: 'name',
-    direction: 'asc',
-  });
+  const roomTypesQuery = useManagedRoomTypeOptions();
   const { createMutation, updateMutation, statusMutation } = usePriceRuleMutations();
 
   useEffect(() => {
@@ -167,7 +154,7 @@ export function PriceRuleManagementPage() {
     modal.confirm({
       title: nextActive ? 'Kích hoạt quy tắc giá?' : 'Ngừng kích hoạt quy tắc giá?',
       content: nextActive
-        ? `${item.name} sẽ được áp dụng cho các lần tính giá mới.`
+        ? `${item.name} sẽ được xét trong các lần tính giá mới theo thời gian và điều kiện áp dụng.`
         : `${item.name} sẽ không được áp dụng cho các lần tính giá mới. Booking đã tạo không bị thay đổi.`,
       okText: nextActive ? 'Kích hoạt' : 'Ngừng kích hoạt',
       okButtonProps: { danger: !nextActive },
@@ -181,130 +168,148 @@ export function PriceRuleManagementPage() {
   };
 
   const columns: TableProps<PriceRuleManagementItem>['columns'] = [
-    { title: 'Tên quy tắc', dataIndex: 'name', sorter: true, width: 230 },
     {
-      title: 'Hạng phòng',
-      dataIndex: ['roomType', 'name'],
-      width: 190,
-      render: (_, item) => item.roomType.name,
-    },
-    {
-      title: 'Loại',
-      dataIndex: 'ruleType',
+      title: 'Quy tắc',
+      dataIndex: 'name',
       sorter: true,
-      width: 230,
-      render: (value: RuleType) => (
-        <Tag color={value === 'PROMOTION' ? 'blue' : 'orange'}>{ruleTypeLabels[value]}</Tag>
-      ),
-    },
-    {
-      title: 'Kiểu',
-      dataIndex: 'adjustmentType',
-      width: 130,
-      render: (value: AdjustmentType) => adjustmentTypeLabels[value],
-    },
-    {
-      title: 'Hướng',
-      dataIndex: 'adjustmentDirection',
-      width: 110,
-      render: (value: AdjustmentDirection) => (
-        <Tag color={value === 'DISCOUNT' ? 'green' : 'orange'}>
-          {adjustmentDirectionLabels[value]}
-        </Tag>
-      ),
-    },
-    {
-      title: 'Giá trị',
-      dataIndex: 'adjustmentValue',
-      sorter: true,
-      align: 'right',
-      width: 150,
-      render: (_, item) => formatAdjustment(item),
-    },
-    {
-      title: 'Bắt đầu',
-      dataIndex: 'startDate',
-      sorter: true,
-      width: 130,
-      render: (value: string) => dayjs(value).format('DD/MM/YYYY'),
-    },
-    {
-      title: 'Kết thúc',
-      dataIndex: 'endDate',
-      sorter: true,
-      width: 130,
-      render: (value: string) => dayjs(value).format('DD/MM/YYYY'),
-    },
-    { title: 'Ưu tiên', dataIndex: 'priority', sorter: true, align: 'right', width: 110 },
-    {
-      title: 'Trạng thái',
-      dataIndex: 'active',
-      sorter: true,
-      width: 150,
-      render: (value: boolean) =>
-        value ? <Tag color="green">Đang hoạt động</Tag> : <Tag>Ngừng hoạt động</Tag>,
-    },
-    {
-      title: 'Cập nhật',
-      dataIndex: 'updatedAt',
-      width: 150,
-      render: (value: string | null, item) =>
-        dayjs(value ?? item.createdAt).format('DD/MM/YYYY HH:mm'),
-    },
-    {
-      title: 'Thao tác',
-      key: 'actions',
-      fixed: 'right',
-      width: 220,
+      sortOrder: sort === 'name,asc' ? 'ascend' : sort === 'name,desc' ? 'descend' : null,
+      sortDirections: ['ascend', 'descend'],
+      width: 250,
       render: (_, item) => (
-        <Space>
-          <Button
-            icon={<EditOutlined />}
+        <div className="catalog-cell">
+          <button
+            className="catalog-name"
             onClick={() => {
               setEditing(item);
               setFormOpen(true);
             }}
           >
-            Sửa
-          </Button>
-          <Button
-            danger={item.active}
-            loading={statusMutation.isPending && statusMutation.variables?.id === item.id}
-            icon={<ThunderboltOutlined />}
-            onClick={() => confirmStatus(item)}
+            {item.name}
+          </button>
+          <Typography.Text type="secondary">
+            {ruleTypeLabels[item.ruleType]} · Ưu tiên {item.priority}
+          </Typography.Text>
+        </div>
+      ),
+    },
+    {
+      title: 'Hạng phòng áp dụng',
+      dataIndex: ['roomType', 'name'],
+      width: 190,
+      render: (_, item) => (
+        <div className="catalog-cell">
+          <span>{item.roomType.name}</span>
+          <Typography.Text type="secondary">{item.roomType.code}</Typography.Text>
+        </div>
+      ),
+    },
+    {
+      title: 'Mức điều chỉnh',
+      dataIndex: 'adjustmentValue',
+      sorter: true,
+      sortOrder:
+        sort === 'adjustmentValue,asc'
+          ? 'ascend'
+          : sort === 'adjustmentValue,desc'
+            ? 'descend'
+            : null,
+      sortDirections: ['ascend', 'descend'],
+      width: 170,
+      render: (_, item) => (
+        <div className="catalog-cell">
+          <strong
+            className={
+              item.adjustmentDirection === 'DISCOUNT'
+                ? 'catalog-adjustment--discount'
+                : 'catalog-adjustment--increase'
+            }
           >
-            {item.active ? 'Ngừng' : 'Kích hoạt'}
-          </Button>
-        </Space>
+            {formatAdjustment(item)}
+          </strong>
+          <Typography.Text type="secondary">
+            {item.adjustmentDirection === 'DISCOUNT' ? 'Giảm giá' : 'Tăng giá'} ·{' '}
+            {item.adjustmentType === 'PERCENTAGE' ? 'Phần trăm' : 'Số tiền cố định'}
+          </Typography.Text>
+        </div>
+      ),
+    },
+    {
+      title: 'Thời gian áp dụng',
+      dataIndex: 'startDate',
+      sorter: true,
+      sortOrder: sort === 'startDate,asc' ? 'ascend' : sort === 'startDate,desc' ? 'descend' : null,
+      sortDirections: ['ascend', 'descend'],
+      width: 220,
+      render: (_, item) => (
+        <div className="catalog-cell">
+          <span>
+            {dayjs(item.startDate).format('DD/MM/YYYY')} →{' '}
+            {dayjs(item.endDate).format('DD/MM/YYYY')}
+          </span>
+          <Typography.Text type="secondary">
+            {item.ruleType === 'WEEKEND'
+              ? 'Theo ngày cuối tuần'
+              : item.ruleType === 'HOLIDAY'
+                ? 'Theo lịch ngày lễ'
+                : 'Trong khoảng ngày đã chọn'}
+          </Typography.Text>
+        </div>
+      ),
+    },
+    {
+      title: 'Bật / tắt',
+      dataIndex: 'active',
+      sorter: true,
+      sortOrder: sort === 'active,asc' ? 'ascend' : sort === 'active,desc' ? 'descend' : null,
+      sortDirections: ['ascend', 'descend'],
+      width: 130,
+      render: (value) => (
+        <CatalogStatus tone={value ? 'active' : 'paused'}>
+          {value ? 'Đã bật' : 'Tạm tắt'}
+        </CatalogStatus>
+      ),
+    },
+    {
+      title: 'Thao tác',
+      key: 'actions',
+      fixed: 'right',
+      width: 150,
+      render: (_, item) => (
+        <CatalogRowActions
+          name={item.name}
+          busy={statusMutation.isPending}
+          onEdit={() => {
+            setEditing(item);
+            setFormOpen(true);
+          }}
+          items={[
+            {
+              key: 'status',
+              danger: item.active,
+              label: item.active ? 'Tạm tắt quy tắc' : 'Bật quy tắc',
+              onClick: () => confirmStatus(item),
+            },
+          ]}
+        />
       ),
     },
   ];
 
   return (
-    <Space orientation="vertical" size="large" className="price-rule-management-page">
-      <Flex justify="space-between" align="flex-start" gap="middle" wrap>
-        <div>
-          <Typography.Title level={2}>Quản lý quy tắc giá</Typography.Title>
-          <Typography.Text type="secondary">
-            Cấu hình phụ thu và khuyến mãi cho từng hạng phòng theo thời gian áp dụng.
-          </Typography.Text>
-        </div>
-        <Button
-          type="primary"
-          icon={<PlusOutlined />}
-          onClick={() => {
-            setEditing(null);
-            setFormOpen(true);
-          }}
-        >
-          Thêm quy tắc
-        </Button>
-      </Flex>
-
-      <Button onClick={() => setCalendarOpen(true)}>Quản lý lịch ngày lễ</Button>
+    <CatalogWorkspace>
+      <CatalogHeader
+        title="Quy tắc giá"
+        description="Cấu hình mức tăng hoặc giảm giá theo hạng phòng và thời gian áp dụng."
+        createLabel="Thêm quy tắc"
+        onCreate={() => {
+          setEditing(null);
+          setFormOpen(true);
+        }}
+        extra={<Button onClick={() => setCalendarOpen(true)}>Lịch ngày lễ</Button>}
+      />
       {calendarOpen && <HolidayCalendarManager onClose={() => setCalendarOpen(false)} />}
       <Card>
-        <Flex gap="middle" wrap className="price-rule-management-toolbar">
+        <div className="catalog-toolbar">
           <Input.Search
             aria-label="Tìm quy tắc giá"
             allowClear
@@ -323,7 +328,7 @@ export function PriceRuleManagementPage() {
             placeholder="Tất cả hạng phòng"
             loading={roomTypesQuery.isLoading}
             value={roomTypeId}
-            options={(roomTypesQuery.data?.content ?? []).map((roomType) => ({
+            options={(roomTypesQuery.data ?? []).map((roomType) => ({
               value: roomType.id,
               label: roomType.name,
             }))}
@@ -346,19 +351,45 @@ export function PriceRuleManagementPage() {
             value={active === undefined ? 'all' : String(active)}
             options={[
               { value: 'all', label: 'Tất cả trạng thái' },
-              { value: 'true', label: 'Đang hoạt động' },
-              { value: 'false', label: 'Ngừng hoạt động' },
+              { value: 'true', label: 'Đã bật' },
+              { value: 'false', label: 'Tạm tắt' },
             ]}
             onChange={(value) => {
               setActive(value === 'all' ? undefined : value === 'true');
               setPage(0);
             }}
           />
-          <Button icon={<ReloadOutlined />} onClick={() => void priceRulesQuery.refetch()}>
-            Tải lại
+          <Button
+            icon={<ReloadOutlined aria-hidden="true" />}
+            loading={priceRulesQuery.isFetching}
+            onClick={() => void priceRulesQuery.refetch()}
+          >
+            Làm mới
           </Button>
-        </Flex>
+        </div>
 
+        {!priceRulesQuery.isError && (
+          <div className="catalog-summary">
+            <strong>{priceRulesQuery.data?.totalElements ?? 0}</strong> quy tắc phù hợp · Trạng thái
+            bật/tắt được xét cùng khoảng thời gian áp dụng.
+            <CatalogSort
+              value={sort}
+              onChange={(value) => {
+                setSort(value);
+                setPage(0);
+              }}
+              fields={[
+                ['name', 'Tên'],
+                ['ruleType', 'Loại'],
+                ['adjustmentValue', 'Mức điều chỉnh'],
+                ['startDate', 'Ngày bắt đầu'],
+                ['endDate', 'Ngày kết thúc'],
+                ['priority', 'Ưu tiên'],
+                ['active', 'Bật/tắt'],
+              ]}
+            />
+          </div>
+        )}
         {priceRulesQuery.isError ? (
           <Alert
             type="error"
@@ -373,13 +404,15 @@ export function PriceRuleManagementPage() {
           />
         ) : (
           <>
+            <CatalogTableHint />
             <Table<PriceRuleManagementItem>
               rowKey="id"
               loading={priceRulesQuery.isLoading}
               dataSource={priceRulesQuery.data?.content ?? []}
               columns={columns}
               pagination={false}
-              scroll={{ x: 1920 }}
+              tableLayout="fixed"
+              scroll={{ x: 1110 }}
               locale={{
                 emptyText: (
                   <Empty
@@ -398,7 +431,7 @@ export function PriceRuleManagementPage() {
             />
             {(priceRulesQuery.data?.totalElements ?? 0) > 0 && (
               <Pagination
-                align="center"
+                align="end"
                 current={(priceRulesQuery.data?.page ?? 0) + 1}
                 pageSize={PAGE_SIZE}
                 total={priceRulesQuery.data?.totalElements ?? 0}
@@ -415,12 +448,12 @@ export function PriceRuleManagementPage() {
         open={formOpen}
         editing={editing}
         loading={createMutation.isPending || updateMutation.isPending}
-        roomTypes={roomTypesQuery.data?.content ?? []}
+        roomTypes={roomTypesQuery.data ?? []}
         roomTypesLoading={roomTypesQuery.isLoading}
         onManageHolidays={() => setCalendarOpen(true)}
         onCancel={closeForm}
         onSubmit={submitForm}
       />
-    </Space>
+    </CatalogWorkspace>
   );
 }

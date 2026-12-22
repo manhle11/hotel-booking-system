@@ -40,7 +40,8 @@ import {
   supplyOrderRefundInformation,
 } from '../api/booking-order-api';
 import type { BookingOrder, BookingOrderRoom } from '../types/booking-order';
-import { ORDER_STATUS } from '../utils/booking-order-presentation';
+import { BOOKING_STAY_STATUS, getOrderStayStatus } from '../utils/booking-order-presentation';
+import type { BookingStatus } from '../types/booking';
 import { PaymentInstructions } from './booking-payment-page';
 import './create-booking-page.css';
 import './booking-order.css';
@@ -49,15 +50,6 @@ import { useAuth } from '../../authentication/providers/auth-context';
 import { createPaymentRequest } from '../api/booking-api';
 import { storePaymentResultToken } from '../utils/payment-result-storage';
 
-const ROOM_STATUS: Record<string, string> = {
-  PENDING: 'Đang giữ',
-  CONFIRMED: 'Đã xác nhận',
-  CHECKED_IN: 'Đã nhận phòng',
-  CHECKED_OUT: 'Đã trả phòng',
-  CANCELLED: 'Đã hủy',
-  EXPIRED: 'Hết hạn',
-  NO_SHOW: 'Không đến',
-};
 const money = (value: number) =>
   new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(value);
 const emptyRefund: RefundInformation = {
@@ -164,6 +156,7 @@ export function BookingOrderPage() {
     onError: (error: Error) => void message.error(error.message),
   });
   const order = orderQuery.data;
+  const stayStatus = order ? getOrderStayStatus(order) : null;
   const pending = order?.status === 'PENDING' && dayjs(order.expiresAt).isAfter(dayjs());
   const wholeBalanceAmount =
     order?.rooms.reduce((sum, room) => sum + Math.max(room.totalAmount - room.paidAmount, 0), 0) ??
@@ -243,10 +236,10 @@ export function BookingOrderPage() {
               )}
               {order.status === 'CONFIRMED' && (
                 <Alert
-                  type="success"
+                  type={stayStatus?.color === 'red' ? 'warning' : 'info'}
                   showIcon
-                  title={`Đã xác nhận ${order.rooms.length} phòng`}
-                  description={`Tình hình từng phòng: ${order.rooms.filter((r) => r.status === 'CONFIRMED').length} chờ đến, ${order.rooms.filter((r) => r.status === 'CHECKED_IN').length} đang ở, ${order.rooms.filter((r) => r.status === 'CHECKED_OUT').length} đã trả, ${order.rooms.filter((r) => r.status === 'NO_SHOW').length} không đến.`}
+                  title={stayStatus?.label}
+                  description={stayStatus?.description}
                   style={{ marginBottom: 24 }}
                 />
               )}
@@ -313,7 +306,14 @@ export function BookingOrderPage() {
                         {
                           title: 'Trạng thái',
                           dataIndex: 'status',
-                          render: (status: string) => ROOM_STATUS[status] ?? status,
+                          render: (status: BookingStatus) => (
+                            <Tag
+                              color={BOOKING_STAY_STATUS[status].color}
+                              title={BOOKING_STAY_STATUS[status].description}
+                            >
+                              {BOOKING_STAY_STATUS[status].label}
+                            </Tag>
+                          ),
                         },
                         {
                           title: 'Thanh toán bổ sung',
@@ -493,9 +493,7 @@ export function BookingOrderPage() {
                     <Typography.Paragraph strong copyable style={{ overflowWrap: 'anywhere' }}>
                       {order.orderCode}
                     </Typography.Paragraph>
-                    <Tag color={ORDER_STATUS[order.status].color}>
-                      {ORDER_STATUS[order.status].label}
-                    </Tag>
+                    <Tag color={stayStatus?.color}>{stayStatus?.label}</Tag>
                     <Descriptions column={1} size="small" style={{ marginTop: 24 }}>
                       <Descriptions.Item label="Tiền đặt phòng ban đầu">
                         {money(order.bookedAmount)}

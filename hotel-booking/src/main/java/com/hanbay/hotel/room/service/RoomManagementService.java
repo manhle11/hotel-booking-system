@@ -39,6 +39,24 @@ public class RoomManagementService {
                 .map(RoomManagementResponse::from));
     }
 
+    public PageResponse<RoomManagementResponse> list(
+            int page, int size, String sort, String search, UUID roomTypeId, Integer floor, RoomStatus status) {
+        return PageResponse.from(tableQuery
+                .findInventory(
+                        DashboardTableQuery.Table.ROOMS,
+                        sort == null || sort.isBlank() ? "roomNumber,asc" : sort,
+                        page,
+                        size,
+                        search,
+                        status == null ? null : status.name(),
+                        roomTypeId,
+                        null,
+                        floor,
+                        rooms::findAllById,
+                        Room::getId)
+                .map(RoomManagementResponse::from));
+    }
+
     public RoomManagementResponse detail(UUID id) {
         return RoomManagementResponse.from(find(id));
     }

@@ -1,6 +1,9 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Button, Card, Select, Space, Table, Tabs, Tag, Typography } from 'antd';
+import { Alert, Button, Card, Select, Table, Tabs, Tag, Typography } from 'antd';
 import { useState } from 'react';
+import dayjs from 'dayjs';
+import { ReloadOutlined } from '@ant-design/icons';
+import { BookingReference, FrontDeskWorkspaceHeader } from '../components/front-desk-workspace';
 import { useSearchParams } from 'react-router-dom';
 import { formatHotelDateTime } from '../../../utils/hotel-time';
 import {
@@ -45,124 +48,149 @@ export function BookingChangeRequestsPage() {
       void client.invalidateQueries({ queryKey: [key] });
   }
   return (
-    <Space orientation="vertical" size="large" style={{ width: '100%' }}>
-      <div>
-        <Typography.Title level={2}>Yêu cầu hủy / đổi lịch</Typography.Title>
-        <Typography.Paragraph type="secondary">
-          Khách xác nhận hủy được giải phóng phòng ngay; quản lý xử lý phần quyết toán cần xem xét.
-          Đổi lịch giữ ngày cũ đến khi quản lý áp dụng báo giá khách đã chấp thuận.
-        </Typography.Paragraph>
-      </div>
+    <main className="front-desk-workspace">
+      <FrontDeskWorkspaceHeader
+        title="Yêu cầu & quyết toán"
+        description="Xử lý yêu cầu hủy, đổi lịch và theo dõi thu / hoàn sau đổi lịch."
+      />
       <Tabs
         activeKey={tab}
         onChange={setTab}
         items={[
-          { key: 'requests', label: 'Xử lý yêu cầu' },
-          { key: 'settlements', label: 'Giám sát thu / hoàn' },
+          { key: 'requests', label: 'Yêu cầu khách' },
+          { key: 'settlements', label: 'Thu / hoàn phát sinh' },
         ]}
       />
-      {tab === 'settlements' ? (
-        <BookingChangeSettlementMonitor />
-      ) : (
-        <>
-          <Space wrap>
-            <Select
-              aria-label="Trạng thái yêu cầu"
-              value={status}
-              style={{ width: 220 }}
-              onChange={(value) => {
-                setStatus(value);
-                setPage(0);
-              }}
-              options={[
-                { value: 'PENDING', label: 'Chờ xử lý' },
-                { value: 'APPROVED', label: 'Đã duyệt' },
-                { value: 'REJECTED', label: 'Đã từ chối / kết thúc' },
-                { value: '', label: 'Tất cả' },
-              ]}
-            />
-            <Button loading={query.isFetching} onClick={() => void query.refetch()}>
-              Làm mới
-            </Button>
-          </Space>
-          {query.isError && <Alert type="error" title={query.error.message} />}
-          <Card>
-            <Table<BookingChangeRequest>
-              rowKey="id"
-              loading={query.isLoading}
-              dataSource={query.data?.content ?? []}
-              scroll={{ x: 1000 }}
-              pagination={{
-                current: page + 1,
-                pageSize: 20,
-                total: query.data?.totalElements ?? 0,
-                onChange: (value) => setPage(value - 1),
-                showSizeChanger: false,
-              }}
-              columns={[
-                {
-                  title: 'Booking / đơn',
-                  render: (_, row) => (
-                    <>
-                      {row.bookingCode}
-                      <br />
-                      {row.orderCode && (
-                        <Typography.Text type="secondary">
-                          Toàn đơn: {row.orderCode}
-                        </Typography.Text>
-                      )}
-                    </>
-                  ),
-                },
-                {
-                  title: 'Yêu cầu',
-                  render: (_, row) =>
-                    row.type === 'CANCELLATION' ? 'Khách báo hủy' : 'Khách xin đổi lịch',
-                },
-                {
-                  title: 'Kỳ ở đề nghị',
-                  render: (_, row) =>
-                    row.checkInDate ? `${row.checkInDate} → ${row.checkOutDate}` : '—',
-                },
-                { title: 'Người ghi nhận', dataIndex: 'requestedBy' },
-                {
-                  title: 'Yêu cầu lúc',
-                  dataIndex: 'requestedAt',
-                  render: (value) => formatHotelDateTime(value),
-                },
-                {
-                  title: 'Trạng thái',
-                  render: (_, row) => (
-                    <Tag
-                      color={
-                        row.status === 'PENDING'
-                          ? 'orange'
-                          : row.status === 'APPROVED'
-                            ? 'green'
-                            : 'default'
-                      }
-                    >
-                      {row.status === 'PENDING'
-                        ? 'Chờ xử lý'
+      <div style={{ display: tab === 'settlements' ? undefined : 'none' }}>
+        <BookingChangeSettlementMonitor active={tab === 'settlements'} />
+      </div>
+      <div
+        className="front-desk-workspace"
+        style={{ display: tab === 'requests' ? undefined : 'none' }}
+      >
+        <p className="front-desk-workspace__hint">
+          Hủy đã xác nhận sẽ giải phóng phòng; đổi lịch chỉ có hiệu lực khi áp dụng báo giá khách đã
+          chấp thuận.
+        </p>
+        <div className="front-desk-workspace__toolbar">
+          <Select
+            aria-label="Trạng thái yêu cầu"
+            value={status}
+            style={{ width: 220 }}
+            onChange={(value) => {
+              setStatus(value);
+              setPage(0);
+            }}
+            options={[
+              { value: 'PENDING', label: 'Chờ xử lý' },
+              { value: 'APPROVED', label: 'Đã duyệt' },
+              { value: 'REJECTED', label: 'Đã từ chối / kết thúc' },
+              { value: '', label: 'Tất cả' },
+            ]}
+          />
+          <Button
+            icon={<ReloadOutlined />}
+            loading={query.isFetching}
+            onClick={() => void query.refetch()}
+          >
+            Làm mới
+          </Button>
+        </div>
+        {query.isError && <Alert type="error" title={query.error.message} />}
+        <Card>
+          <Table<BookingChangeRequest>
+            rowKey="id"
+            loading={query.isLoading}
+            dataSource={query.data?.content ?? []}
+            tableLayout="fixed"
+            scroll={{ x: 1040 }}
+            pagination={{
+              current: page + 1,
+              pageSize: 20,
+              total: query.data?.totalElements ?? 0,
+              onChange: (value) => setPage(value - 1),
+              showSizeChanger: false,
+              hideOnSinglePage: true,
+              showTotal: (total) => `Tổng ${total} yêu cầu`,
+            }}
+            columns={[
+              {
+                title: 'Đặt phòng / phạm vi',
+                width: 250,
+                render: (_, row) => (
+                  <div className="front-desk-cell">
+                    <BookingReference code={row.bookingCode} />
+                    {row.orderCode && <BookingReference code={row.orderCode} />}
+                    <Typography.Text type="secondary">
+                      {row.orderCode ? 'Áp dụng toàn đơn' : 'Áp dụng một phòng'}
+                    </Typography.Text>
+                  </div>
+                ),
+              },
+              {
+                title: 'Nội dung yêu cầu',
+                width: 250,
+                render: (_, row) => (
+                  <div className="front-desk-cell">
+                    <Typography.Text strong>
+                      {row.type === 'CANCELLATION' ? 'Khách báo hủy' : 'Khách xin đổi lịch'}
+                    </Typography.Text>
+                    {row.checkInDate && (
+                      <Typography.Text type="secondary">
+                        {dayjs(row.checkInDate).format('DD/MM/YYYY')} →{' '}
+                        {dayjs(row.checkOutDate).format('DD/MM/YYYY')}
+                      </Typography.Text>
+                    )}
+                  </div>
+                ),
+              },
+              {
+                title: 'Ghi nhận',
+                width: 210,
+                render: (_, row) => (
+                  <div className="front-desk-cell">
+                    <Typography.Text>{row.requestedBy}</Typography.Text>
+                    <Typography.Text type="secondary">
+                      {formatHotelDateTime(row.requestedAt)}
+                    </Typography.Text>
+                  </div>
+                ),
+              },
+              {
+                title: 'Trạng thái',
+                width: 150,
+                render: (_, row) => (
+                  <Tag
+                    color={
+                      row.status === 'PENDING'
+                        ? 'orange'
                         : row.status === 'APPROVED'
-                          ? 'Đã duyệt'
-                          : row.snapshot?.autoClosed
-                            ? 'Đã kết thúc do hủy'
-                            : 'Đã từ chối'}
-                    </Tag>
-                  ),
-                },
-                {
-                  title: 'Thao tác',
-                  render: (_, row) => (
-                    <Button onClick={() => setSelected(row.id)}>Xem xét yêu cầu</Button>
-                  ),
-                },
-              ]}
-            />
-          </Card>
-        </>
-      )}
+                          ? 'green'
+                          : 'default'
+                    }
+                  >
+                    {row.status === 'PENDING'
+                      ? 'Chờ xử lý'
+                      : row.status === 'APPROVED'
+                        ? 'Đã duyệt'
+                        : row.snapshot?.autoClosed
+                          ? 'Đã kết thúc do hủy'
+                          : 'Đã từ chối'}
+                  </Tag>
+                ),
+              },
+              {
+                title: 'Thao tác',
+                fixed: 'right',
+                width: 180,
+                render: (_, row) => (
+                  <Button onClick={() => setSelected(row.id)}>Xem xét yêu cầu</Button>
+                ),
+              },
+            ]}
+          />
+        </Card>
+      </div>
       {id && (
         <BookingChangeReview
           key={id}
@@ -177,6 +205,6 @@ export function BookingChangeRequestsPage() {
           }}
         />
       )}
-    </Space>
+    </main>
   );
 }

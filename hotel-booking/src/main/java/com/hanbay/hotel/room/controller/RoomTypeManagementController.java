@@ -2,6 +2,7 @@ package com.hanbay.hotel.room.controller;
 
 import com.hanbay.hotel.common.response.*;
 import com.hanbay.hotel.room.domain.Amenity;
+import com.hanbay.hotel.room.domain.RoomTypeStatus;
 import com.hanbay.hotel.room.dto.*;
 import com.hanbay.hotel.room.dto.request.RoomTypeWriteRequest;
 import com.hanbay.hotel.room.service.RoomTypeManagementService;
@@ -22,7 +23,12 @@ public class RoomTypeManagementController {
     public ApiResponse<PageResponse<RoomTypeManagementResponse>> list(
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size,
-            @RequestParam(required = false) String sort) {
+            @RequestParam(required = false) String sort,
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) UUID categoryId,
+            @RequestParam(required = false) RoomTypeStatus status) {
+        if (search != null || categoryId != null || status != null)
+            return ApiResponse.success(service.list(page, size, sort, search, categoryId, status));
         return ApiResponse.success(sort == null ? service.list(page, size) : service.list(page, size, sort));
     }
 

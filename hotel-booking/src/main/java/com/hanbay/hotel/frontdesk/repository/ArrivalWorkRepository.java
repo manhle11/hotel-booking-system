@@ -63,8 +63,77 @@ public class ArrivalWorkRepository {
             Instant now,
             LocalDate resolvedFrom,
             LocalDate resolvedTo) {
+        var params = parameters(group, reason, now, resolvedFrom, resolvedTo)
+                .addValue("limit", size)
+                .addValue("offset", (long) page * size);
+        long total = Objects.requireNonNull(
+                jdbc.queryForObject(WORK + "SELECT COUNT(*) FROM work" + FILTER, params, Long.class));
+        var ids = jdbc.query(
+                WORK + "SELECT id FROM work" + FILTER
+                        + """
+            ORDER BY CASE WHEN work_group='RESOLVED' THEN resolved_at END DESC NULLS LAST,
+              CASE WHEN 'RECEPTION_EXPIRED'=ANY(reasons) THEN 0 WHEN 'HOLD_REQUEST'=ANY(reasons) OR 'CHANGE_REQUEST'=ANY(reasons) THEN 1 ELSE 2 END,
+              COALESCE(expected_arrival_at,deadline), created_at, booking_code, id LIMIT :limit OFFSET :offset
+            """,
+                params,
+                (rs, row) -> rs.getObject("id", UUID.class));
+        return new PageImpl<>(ids, PageRequest.of(page, size), total);
+    }
+
+    private static final String ORDER_KEY =
+            "CASE WHEN order_id IS NULL THEN 'BOOKING:' || CAST(id AS text) ELSE 'ORDER:' || CAST(order_id AS text) END";
+
+    public Page<String> findOrderKeys(
+            ArrivalProgress.Group group,
+            ArrivalProgress.Reason reason,
+            int page,
+            int size,
+            Instant now,
+            LocalDate resolvedFrom,
+            LocalDate resolvedTo) {
+        var params = parameters(group, reason, now, resolvedFrom, resolvedTo)
+                .addValue("limit", size)
+                .addValue("offset", (long) page * size);
+        long total = Objects.requireNonNull(jdbc.queryForObject(
+                WORK + "SELECT COUNT(DISTINCT " + ORDER_KEY + ") FROM work" + FILTER, params, Long.class));
+        var keys = jdbc.queryForList(
+                WORK + "SELECT " + ORDER_KEY + " AS order_key FROM work" + FILTER
+                        + """
+                GROUP BY order_key
+                ORDER BY MAX(CASE WHEN work_group='RESOLVED' THEN resolved_at END) DESC NULLS LAST,
+                  MIN(CASE WHEN 'RECEPTION_EXPIRED'=ANY(reasons) THEN 0
+                    WHEN 'HOLD_REQUEST'=ANY(reasons) OR 'CHANGE_REQUEST'=ANY(reasons) THEN 1 ELSE 2 END),
+                  MIN(COALESCE(expected_arrival_at,deadline)), MIN(created_at), order_key
+                LIMIT :limit OFFSET :offset
+                """,
+                params,
+                String.class);
+        return new PageImpl<>(keys, PageRequest.of(page, size), total);
+    }
+
+    public Set<UUID> findMatchingIds(
+            Collection<String> keys,
+            ArrivalProgress.Group group,
+            ArrivalProgress.Reason reason,
+            Instant now,
+            LocalDate resolvedFrom,
+            LocalDate resolvedTo) {
+        if (keys.isEmpty()) return Set.of();
+        var params = parameters(group, reason, now, resolvedFrom, resolvedTo).addValue("keys", keys);
+        return new HashSet<>(jdbc.query(
+                WORK + "SELECT id FROM work" + FILTER + " AND (" + ORDER_KEY + ") IN (:keys)",
+                params,
+                (rs, row) -> rs.getObject("id", UUID.class)));
+    }
+
+    private MapSqlParameterSource parameters(
+            ArrivalProgress.Group group,
+            ArrivalProgress.Reason reason,
+            Instant now,
+            LocalDate resolvedFrom,
+            LocalDate resolvedTo) {
         var today = now.atZone(policy.getProperties().zoneId()).toLocalDate();
-        var params = new MapSqlParameterSource()
+        return new MapSqlParameterSource()
                 .addValue(
                         "cutoff", policy.getProperties().getLateArrivalCutoff().toString())
                 .addValue("checkout", policy.getProperties().getCheckOutTime().toString())
@@ -85,20 +154,6 @@ public class ArrivalWorkRepository {
                                 .toOffsetDateTime(),
                         Types.TIMESTAMP_WITH_TIMEZONE)
                 .addValue("group", group.name())
-                .addValue("reason", reason == null ? "ALL" : reason.name())
-                .addValue("limit", size)
-                .addValue("offset", (long) page * size);
-        long total = Objects.requireNonNull(
-                jdbc.queryForObject(WORK + "SELECT COUNT(*) FROM work" + FILTER, params, Long.class));
-        var ids = jdbc.query(
-                WORK + "SELECT id FROM work" + FILTER
-                        + """
-            ORDER BY CASE WHEN work_group='RESOLVED' THEN resolved_at END DESC NULLS LAST,
-              CASE WHEN 'RECEPTION_EXPIRED'=ANY(reasons) THEN 0 WHEN 'HOLD_REQUEST'=ANY(reasons) OR 'CHANGE_REQUEST'=ANY(reasons) THEN 1 ELSE 2 END,
-              COALESCE(expected_arrival_at,deadline), created_at, booking_code, id LIMIT :limit OFFSET :offset
-            """,
-                params,
-                (rs, row) -> rs.getObject("id", UUID.class));
-        return new PageImpl<>(ids, PageRequest.of(page, size), total);
+                .addValue("reason", reason == null ? "ALL" : reason.name());
     }
 }

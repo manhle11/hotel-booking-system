@@ -18,6 +18,7 @@ import com.hanbay.hotel.payment.repository.PaymentRepository;
 import com.hanbay.hotel.payment.service.RefundManagementService;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -55,6 +56,31 @@ public class RefundManagementServiceImpl implements RefundManagementService {
                         sort,
                         page,
                         size,
+                        refundRepository::findAllById,
+                        PaymentRefund::getId)
+                .map(this::toResponse));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public PageResponse<RefundRequestResponse> getRefunds(
+            int page,
+            int size,
+            String sort,
+            String keyword,
+            PaymentRefundStatus status,
+            LocalDate fromDate,
+            LocalDate toDate) {
+        return PageResponse.from(tableQuery
+                .findFinance(
+                        DashboardTableQuery.Table.REFUNDS,
+                        sort == null || sort.isBlank() ? "requestedAt,asc" : sort,
+                        page,
+                        size,
+                        keyword,
+                        status == null ? "" : status.name(),
+                        fromDate,
+                        toDate,
                         refundRepository::findAllById,
                         PaymentRefund::getId)
                 .map(this::toResponse));
@@ -110,7 +136,8 @@ public class RefundManagementServiceImpl implements RefundManagementService {
                 refund.getRefundedAt(),
                 refund.getBankName(),
                 refund.getAccountHolderName(),
-                refund.getAccountNumber());
+                refund.getAccountNumber(),
+                refund.getRefundMethod());
     }
 
     @Override

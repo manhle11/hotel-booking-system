@@ -132,7 +132,9 @@ public final class QualityModels {
             String guestReply,
             Instant createdAt,
             Instant resolvedAt,
-            long version) {}
+            long version,
+            String contactNote,
+            String verificationNote) {}
 
     public record TicketEvent(UUID id, UUID actorId, String type, Map<String, Object> payload, Instant createdAt) {}
 
@@ -165,7 +167,8 @@ public final class QualityModels {
             String departmentName,
             DepartmentAssignment suggestedDepartment,
             Aspect reviewAspect,
-            boolean canDismiss) {}
+            boolean canDismiss,
+            List<Review> relatedReviews) {}
 
     public record RoomScore(
             UUID roomId,
@@ -203,6 +206,20 @@ public final class QualityModels {
             List<Ticket> alerts) {}
 
     public record TicketImpact(UUID ticketId, Double before, Double after) {}
+
+    public record AspectSummary(
+            String code,
+            String label,
+            UUID departmentId,
+            String departmentName,
+            boolean critical,
+            long pos,
+            long neg,
+            long neu,
+            Double score,
+            long openTickets,
+            long inProgressTickets,
+            long overdueTickets) {}
 
     public record AspectDetail(
             Catalog aspect,

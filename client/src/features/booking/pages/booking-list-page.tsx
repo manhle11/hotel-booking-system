@@ -1,33 +1,26 @@
 import { CustomerReschedule } from '../components/customer-reschedule';
 import { ArrivalPolicyNotice } from '../components/arrival-policy-notice';
-import { LeftOutlined } from '@ant-design/icons';
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ArrowLeftOutlined, ArrowRightOutlined } from '@ant-design/icons';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Alert,
   App,
   Button,
-  Card,
-  Col,
   Descriptions,
   DatePicker,
   Drawer,
-  Empty,
-  Flex,
-  Image,
   Input,
   Modal,
-  Pagination,
-  Row,
-  Select,
   Skeleton,
   Space,
   Tag,
   Typography,
 } from 'antd';
 import dayjs from 'dayjs';
-import { useMemo, useState } from 'react';
-import { ReviewAction } from '../../review/review-action';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { MainHeader } from '../../../components/layout/MainHeader';
+import { MainFooter } from '../../../components/layout/MainFooter';
 import { RefundInformationForm } from '../../payment/components/refund-information-form';
 import type { RefundInformation } from '../../payment/types/refund';
 
@@ -36,32 +29,19 @@ import {
   createPaymentRequest,
   getCancellationEligibility,
   getBooking,
-  getMyBookings,
   extendStay,
 } from '../api/booking-api';
 import type {
   BookingHistoryItem,
-  BookingHistoryParams,
   BookingPaymentStatus,
-  BookingStatus,
   ExtendStayResponse,
 } from '../types/booking';
 import './booking-list.css';
 import { BookingOrderHistorySection } from '../components/booking-order-history';
 import { NoShowSettlementCard } from '../components/no-show-settlement-card';
+import { BOOKING_STAY_STATUS } from '../utils/booking-order-presentation';
 
-const PAGE_SIZE = 6;
 const money = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' });
-
-const BOOKING_STATUS: Record<BookingStatus, { label: string; color: string }> = {
-  PENDING: { label: 'Chờ thanh toán', color: 'orange' },
-  CONFIRMED: { label: 'Đã xác nhận', color: 'green' },
-  CANCELLED: { label: 'Đã hủy', color: 'default' },
-  CHECKED_IN: { label: 'Đã nhận phòng', color: 'blue' },
-  CHECKED_OUT: { label: 'Đã trả phòng', color: 'cyan' },
-  EXPIRED: { label: 'Đã hết hạn', color: 'default' },
-  NO_SHOW: { label: 'Không đến', color: 'red' },
-};
 
 const PAYMENT_STATUS: Record<BookingPaymentStatus, { label: string; color: string }> = {
   PENDING: { label: 'Chờ thanh toán', color: 'orange' },
@@ -73,31 +53,37 @@ const PAYMENT_STATUS: Record<BookingPaymentStatus, { label: string; color: strin
   PARTIALLY_REFUNDED: { label: 'Hoàn tiền một phần', color: 'purple' },
 };
 
-const STATUS_OPTIONS = [
-  { value: '', label: 'Tất cả trạng thái' },
-  ...Object.entries(BOOKING_STATUS).map(([value, config]) => ({
-    value,
-    label: config.label,
-  })),
-];
-
 export function BookingListPage() {
-  const navigate = useNavigate();
   const { bookingCode } = useParams<{ bookingCode: string }>();
 
   return (
-    <main className="booking-history-page">
-      <Flex align="center" gap="small" className="booking-history-page__heading">
-        <Button type="text" icon={<LeftOutlined />} onClick={() => navigate('/')} />
-        <div>
-          <Typography.Title level={2}>Lịch sử đặt phòng</Typography.Title>
-          <Typography.Text type="secondary">
-            Theo dõi các lần đặt phòng và trạng thái thanh toán của bạn.
-          </Typography.Text>
-        </div>
-      </Flex>
-      <BookingHistorySection reviewBookingCode={bookingCode} />
-    </main>
+    <div className="booking-history-shell">
+      <MainHeader />
+      <main className="booking-history-page">
+        <Link to="/" className="booking-history-page__back">
+          <ArrowLeftOutlined /> Về trang chủ
+        </Link>
+        <header className="booking-history-page__heading">
+          <div>
+            <span className="booking-history-page__eyebrow">KỲ NGHỈ CỦA BẠN</span>
+            <Typography.Title level={1}>Lịch sử đặt phòng</Typography.Title>
+            <Typography.Paragraph type="secondary">
+              Mọi kỳ nghỉ, mọi thông tin — cùng một nơi.
+            </Typography.Paragraph>
+          </div>
+          <Button
+            type="primary"
+            href="/room-types"
+            icon={<ArrowRightOutlined />}
+            iconPlacement="end"
+          >
+            Khám phá phòng
+          </Button>
+        </header>
+        <BookingHistorySection reviewBookingCode={bookingCode} />
+      </main>
+      <MainFooter />
+    </div>
   );
 }
 
@@ -111,8 +97,6 @@ export function BookingHistorySection({
   const { message } = App.useApp();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const [params, setParams] = useState<BookingHistoryParams>({ page: 0, size: PAGE_SIZE });
-  const [selectedBooking, setSelectedBooking] = useState<BookingHistoryItem | null>(null);
   const [automaticReviewDismissed, setAutomaticReviewDismissed] = useState(false);
   const [automaticCancellationDismissed, setAutomaticCancellationDismissed] = useState(false);
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
@@ -127,13 +111,6 @@ export function BookingHistorySection({
     accountNumber: '',
   });
 
-  const historyQuery = useQuery({
-    queryKey: ['booking-history', params],
-    queryFn: () => getMyBookings(params),
-    placeholderData: keepPreviousData,
-  });
-
-  const bookings = useMemo(() => historyQuery.data?.content ?? [], [historyQuery.data?.content]);
   const requestedBookingQuery = useQuery({
     queryKey: ['booking-detail', reviewBookingCode],
     queryFn: () => getBooking(reviewBookingCode!),
@@ -141,8 +118,7 @@ export function BookingHistorySection({
     retry: false,
   });
   const requestedBooking = requestedBookingQuery.data ?? null;
-  const selected =
-    selectedBooking ?? (!automaticReviewDismissed && reviewBookingCode ? requestedBooking : null);
+  const selected = !automaticReviewDismissed && reviewBookingCode ? requestedBooking : null;
   const eligibilityQuery = useQuery({
     queryKey: ['booking-cancellation', selected?.bookingCode],
     queryFn: () => getCancellationEligibility(selected!.bookingCode),
@@ -163,7 +139,6 @@ export function BookingHistorySection({
           : 'Hủy đặt phòng thành công.',
       );
       setCancelModalOpen(false);
-      setSelectedBooking(null);
       setAutomaticReviewDismissed(true);
       setAutomaticCancellationDismissed(true);
       setCancelReason('');
@@ -174,6 +149,7 @@ export function BookingHistorySection({
         accountNumber: '',
       });
       await queryClient.invalidateQueries({ queryKey: ['booking-history'] });
+      await queryClient.invalidateQueries({ queryKey: ['booking-order-history'] });
     },
     onError: (error: Error) => void message.error(error.message),
   });
@@ -187,6 +163,7 @@ export function BookingHistorySection({
     onSuccess: async (result) => {
       setExtensionResult(result);
       await queryClient.invalidateQueries({ queryKey: ['booking-history'] });
+      await queryClient.invalidateQueries({ queryKey: ['booking-order-history'] });
       await queryClient.invalidateQueries({ queryKey: ['booking-detail'] });
     },
     onError: (error: Error) => void message.error(error.message),
@@ -216,143 +193,17 @@ export function BookingHistorySection({
     );
 
   return (
-    <section aria-label="Lịch sử đặt phòng">
+    <section aria-label="Lịch sử đặt phòng" className="booking-history">
       <BookingOrderHistorySection />
-      <Card size="small" className="booking-history-page__filters">
-        <Select
-          aria-label="Lọc theo trạng thái đặt phòng"
-          value={params.status ?? ''}
-          options={STATUS_OPTIONS}
-          onChange={(value: '' | BookingStatus) =>
-            setParams((current) => ({
-              ...current,
-              page: 0,
-              status: value || undefined,
-            }))
-          }
-          className="booking-history-page__status"
-        />
-      </Card>
-
-      {historyQuery.isLoading && <Skeleton active paragraph={{ rows: 8 }} />}
-
-      {historyQuery.isError && (
-        <Alert
-          type="error"
-          showIcon
-          message="Không thể tải lịch sử đặt phòng"
-          description={historyQuery.error.message}
-          action={<Button onClick={() => void historyQuery.refetch()}>Thử lại</Button>}
-        />
-      )}
-
+      {requestedBookingQuery.isLoading && <Skeleton active paragraph={{ rows: 2 }} />}
       {requestedBookingQuery.isError && (
         <Alert
           type="error"
           showIcon
-          message="Không thể tải chi tiết đặt phòng"
+          title="Không thể tải chi tiết đặt phòng"
           description="Đặt phòng không tồn tại hoặc không thuộc tài khoản của bạn."
           action={<Button onClick={() => navigate('/account/bookings')}>Về lịch sử</Button>}
         />
-      )}
-
-      {!historyQuery.isLoading && !historyQuery.isError && bookings.length === 0 && (
-        <Empty description="Bạn chưa có đặt phòng phù hợp" />
-      )}
-
-      {bookings.length > 0 && (
-        <Space orientation="vertical" size="middle" className="booking-history-page__list">
-          {bookings.map((booking) => {
-            const bookingStatus = BOOKING_STATUS[booking.bookingStatus];
-            return (
-              <Card key={booking.bookingId} loading={historyQuery.isFetching}>
-                <Row gutter={[20, 16]} align="middle">
-                  <Col xs={24} sm={7} md={5}>
-                    <Image
-                      src={booking.roomType.thumbnailUrl ?? undefined}
-                      fallback="data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs="
-                      alt={booking.roomType.name}
-                      preview={false}
-                      className="booking-history-page__thumbnail"
-                    />
-                  </Col>
-                  <Col xs={24} sm={11} md={13}>
-                    <Space orientation="vertical" size={4}>
-                      <Typography.Title level={4}>{booking.roomType.name}</Typography.Title>
-                      <Typography.Text type="secondary">
-                        Mã đặt phòng: {booking.bookingCode}
-                      </Typography.Text>
-                      <Typography.Text>
-                        {dayjs(booking.checkInDate).format('DD/MM/YYYY')} –{' '}
-                        {dayjs(booking.checkOutDate).format('DD/MM/YYYY')}
-                      </Typography.Text>
-                      <Typography.Text type="secondary">
-                        {booking.adultCount} người lớn
-                        {booking.childCount > 0 ? `, ${booking.childCount} trẻ em` : ''} ·{' '}
-                        {booking.totalNights} đêm
-                      </Typography.Text>
-                    </Space>
-                  </Col>
-                  <Col xs={24} sm={6} md={6} className="booking-history-page__actions">
-                    <Tag color={bookingStatus.color}>{bookingStatus.label}</Tag>
-                    <Typography.Text strong>{money.format(booking.totalAmount)}</Typography.Text>
-                    {booking.bookingStatus === 'CHECKED_OUT' && (
-                      <ReviewAction
-                        bookingId={booking.bookingId}
-                        roomTypeName={booking.roomType.name}
-                        bookingCode={booking.bookingCode}
-                      />
-                    )}
-                    {booking.bookingStatus === 'PENDING' && (
-                      <Button
-                        type="primary"
-                        loading={
-                          resumePaymentMutation.isPending &&
-                          resumePaymentMutation.variables?.bookingId === booking.bookingId
-                        }
-                        onClick={() => resumePaymentMutation.mutate(booking)}
-                      >
-                        Tiếp tục thanh toán
-                      </Button>
-                    )}
-                    {(booking.bookingStatus === 'CONFIRMED' ||
-                      booking.bookingStatus === 'CHECKED_IN') &&
-                      booking.outstandingAmount > 0 && (
-                        <Button
-                          type="primary"
-                          loading={
-                            resumePaymentMutation.isPending &&
-                            resumePaymentMutation.variables?.bookingId === booking.bookingId
-                          }
-                          onClick={() => resumePaymentMutation.mutate(booking)}
-                        >
-                          Thanh toán phần phát sinh
-                        </Button>
-                      )}
-                    <Button
-                      onClick={() =>
-                        navigate(`/account/bookings/${encodeURIComponent(booking.bookingCode)}`)
-                      }
-                    >
-                      Xem chi tiết
-                    </Button>
-                  </Col>
-                </Row>
-              </Card>
-            );
-          })}
-
-          {historyQuery.data && historyQuery.data.totalElements > PAGE_SIZE && (
-            <Pagination
-              current={historyQuery.data.page + 1}
-              pageSize={historyQuery.data.size}
-              total={historyQuery.data.totalElements}
-              showSizeChanger={false}
-              onChange={(page) => setParams((current) => ({ ...current, page: page - 1 }))}
-              align="center"
-            />
-          )}
-        </Space>
       )}
 
       <Drawer
@@ -360,7 +211,6 @@ export function BookingHistorySection({
         size={450}
         open={selected !== null}
         onClose={() => {
-          setSelectedBooking(null);
           setAutomaticReviewDismissed(true);
           if (reviewBookingCode) navigate('/account/bookings', { replace: true });
         }}
@@ -372,6 +222,21 @@ export function BookingHistorySection({
         {selected && (
           <Space orientation="vertical" size="middle" className="booking-history-page__list">
             <BookingHistoryDetail booking={selected} />
+            {(selected.bookingStatus === 'PENDING' ||
+              ((selected.bookingStatus === 'CONFIRMED' ||
+                selected.bookingStatus === 'CHECKED_IN') &&
+                selected.outstandingAmount > 0)) && (
+              <Button
+                type="primary"
+                block
+                loading={resumePaymentMutation.isPending}
+                onClick={() => resumePaymentMutation.mutate(selected)}
+              >
+                {selected.bookingStatus === 'PENDING'
+                  ? 'Tiếp tục thanh toán'
+                  : 'Thanh toán phần phát sinh'}
+              </Button>
+            )}
             <ArrivalPolicyNotice codes={[selected.bookingCode]} />
             {selected.bookingStatus === 'CONFIRMED' && (
               <CustomerReschedule code={selected.bookingCode} />
@@ -573,7 +438,7 @@ export function BookingHistorySection({
 }
 
 function BookingHistoryDetail({ booking }: { booking: BookingHistoryItem }) {
-  const bookingStatus = BOOKING_STATUS[booking.bookingStatus];
+  const bookingStatus = BOOKING_STAY_STATUS[booking.bookingStatus];
   const paymentStatus = booking.paymentStatus ? PAYMENT_STATUS[booking.paymentStatus] : null;
 
   return (
@@ -581,7 +446,10 @@ function BookingHistoryDetail({ booking }: { booking: BookingHistoryItem }) {
       <Descriptions.Item label="Mã đặt phòng">{booking.bookingCode}</Descriptions.Item>
       <Descriptions.Item label="Loại phòng">{booking.roomType.name}</Descriptions.Item>
       <Descriptions.Item label="Trạng thái đặt phòng">
-        <Tag color={bookingStatus.color}>{bookingStatus.label}</Tag>
+        <Space orientation="vertical" size={4}>
+          <Tag color={bookingStatus.color}>{bookingStatus.label}</Tag>
+          <Typography.Text type="secondary">{bookingStatus.description}</Typography.Text>
+        </Space>
       </Descriptions.Item>
       <Descriptions.Item label="Trạng thái thanh toán">
         {paymentStatus ? (

@@ -1,17 +1,15 @@
 import { ArrowLeftOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Button, Checkbox, Empty, Form, Input, Select, Skeleton, Tag, Timeline } from 'antd';
+import { Alert, Button, Empty, Form, Input, Select, Skeleton, Tag, Timeline } from 'antd';
 import { useState } from 'react';
 import { Link, useOutletContext, useParams } from 'react-router-dom';
 
 import { ROUTE_PATHS } from '../../routes/routePaths';
 import { formatHotelDateTime } from '../../utils/hotel-time';
 import {
-  effectiveSentiment,
   qualityError,
   qualityOperations,
   sentiments,
-  sources,
   ticketStatuses,
   type QualityScope,
   type TicketDetail,
@@ -21,7 +19,8 @@ import {
 } from './quality-data';
 import { qualitySearch, useQualitySearch } from './quality-search';
 import { QualityLoadError } from './quality-shell';
-import { DismissTicketDialog, TicketHandlingSuggestions } from './quality-ticket-resolution';
+import { DismissTicketDialog } from './quality-ticket-resolution';
+import { TicketRelatedReviews } from './quality-ticket-reviews';
 import { TicketSeverity, TicketSla } from './quality-tickets-page';
 
 const eventLabels: Record<string, string> = {
@@ -58,6 +57,12 @@ function eventDescriptions(event: TicketEvent, staffNames: TicketDetail['staffNa
   if (payload.correctedAspect && payload.correctedSentiment) {
     notes.push(`${payload.correctedAspect} → ${sentiments[payload.correctedSentiment]}`);
   }
+  if (payload.title) notes.push(`Vấn đề: ${payload.title}`);
+  if (payload.contactNote !== undefined)
+    notes.push(`Đầu mối liên hệ: ${payload.contactNote || 'Chưa ghi'}`);
+  if (payload.slaDueAt) notes.push(`Hạn xử lý: ${formatHotelDateTime(payload.slaDueAt)}`);
+  if (payload.actionTaken) notes.push(`Đã thực hiện: ${payload.actionTaken}`);
+  if (payload.verificationNote) notes.push(`Xác nhận: ${payload.verificationNote}`);
   return notes.filter((note) => note !== undefined);
 }
 
@@ -70,12 +75,15 @@ export function QualityTicketDetailPage() {
     queryKey,
     queryFn: ({ signal }) => qualityOperations.ticket(id, signal),
   });
-  const back = `${ROUTE_PATHS.qualityTickets}?${qualitySearch(period, params.get('view') === 'table' ? { view: 'table' } : {})}`;
+  const aspect = params.get('aspect');
+  const back = aspect
+    ? `${ROUTE_PATHS.qualityAspects}/${encodeURIComponent(aspect)}?${qualitySearch(period)}`
+    : `${ROUTE_PATHS.qualityTickets}?${qualitySearch(period, params.get('view') === 'table' ? { view: 'table' } : {})}`;
 
   return (
     <>
       <Link to={back}>
-        <ArrowLeftOutlined /> Danh sách ticket
+        <ArrowLeftOutlined /> {aspect ? 'Quản lý khía cạnh' : 'Danh sách ticket'}
       </Link>
       {detail.isPending && (
         <Skeleton active paragraph={{ rows: 8 }} aria-label="Đang tải chi tiết ticket" />
@@ -87,12 +95,13 @@ export function QualityTicketDetailPage() {
 }
 
 function Detail({ data, scope }: { data: TicketDetail; scope: QualityScope }) {
-  const { ticket, review, reviewAspect, events, staffNames, departmentName } = data;
-  const { period } = useQualitySearch();
+  const { ticket, review, reviewAspect, events, staffNames } = data;
   const client = useQueryClient();
   const [saved, setSaved] = useState(false);
   const [dismissal, setDismissal] = useState<TicketDetail>();
   const active = ticket.status === 'OPEN' || ticket.status === 'IN_PROGRESS';
+  const editable = Boolean(scope && scope.role !== 'QM_STAFF');
+  const relatedReviews = data.relatedReviews?.length ? data.relatedReviews : review ? [review] : [];
   const refresh = async () => {
     await Promise.all([
       client.invalidateQueries({ queryKey: ['quality', 'ticket', ticket.id] }),
@@ -120,6 +129,18 @@ function Detail({ data, scope }: { data: TicketDetail; scope: QualityScope }) {
       void client.invalidateQueries({ queryKey: ['quality', 'ticket', ticket.id] });
     },
   });
+  const reopen = useMutation({
+    mutationFn: () =>
+      qualityOperations.patchTicket(ticket.id, { version: ticket.version, status: 'IN_PROGRESS' }),
+    onSuccess: refresh,
+  });
+  const completion = [...events]
+    .reverse()
+    .find(
+      (event) =>
+        event.type === 'STATUS_CHANGED' &&
+        (event.payload.to === 'RESOLVED' || event.payload.to === 'CLOSED'),
+    );
   return (
     <>
       <header className="qm-page-header">
@@ -133,91 +154,114 @@ function Detail({ data, scope }: { data: TicketDetail; scope: QualityScope }) {
           {active && <TicketSla ticket={ticket} />}
         </div>
       </header>
-      <dl className="qm-panel qm-booking-meta qm-ticket-summary">
-        <div>
-          <dt>Bộ phận phụ trách</dt>
-          <dd>{departmentName}</dd>
-        </div>
-        <div>
-          <dt>Người phụ trách</dt>
-          <dd>
-            {ticket.assigneeId
-              ? (staffNames[ticket.assigneeId] ?? 'Nhân sự')
-              : ticket.status === 'OPEN'
-                ? 'Chờ bộ phận tiếp nhận'
-                : 'Chưa gán nhân sự'}
-          </dd>
-        </div>
-        <div>
-          <dt>Hạn xử lý</dt>
-          <dd>
-            <time dateTime={ticket.slaDueAt}>{formatHotelDateTime(ticket.slaDueAt)}</time>
-          </dd>
-        </div>
-      </dl>
+      <Alert
+        showIcon
+        type="info"
+        title={
+          active
+            ? 'Trao đổi và xử lý với nhân viên qua điện thoại hoặc trực tiếp.'
+            : ticket.dismissalReason
+              ? 'Ticket được đóng do nhãn sai.'
+              : 'Đã hoàn tất khắc phục — tiếp tục theo dõi phản hồi.'
+        }
+        description="Hoàn tất xử lý không xóa đánh giá cũ và không tự tăng điểm khía cạnh. Điểm được tính từ phản hồi của khách trong kỳ đang xem."
+      />
       <div className="qm-ticket-detail-grid">
         <section className="qm-panel qm-operation-content">
-          <h2>Xử lý ticket</h2>
+          <h2>{active ? 'Xử lý ticket' : 'Kết quả xử lý'}</h2>
           {saved && <Alert type="success" showIcon title="Đã lưu xử lý ticket." />}
           {ticket.dismissalReason && (
             <Alert showIcon type="info" title="Lý do đóng" description={ticket.dismissalReason} />
           )}
-          <TicketEditor
-            key={`${ticket.id}:${ticket.version}`}
-            data={data}
-            assign={Boolean(scope && scope.role !== 'QM_STAFF')}
-            onEdit={() => setSaved(false)}
-            refresh={refresh}
-            onDismiss={data.canDismiss ? () => setDismissal(data) : undefined}
-          />
+          {!active ? (
+            <>
+              <dl className="qm-ticket-completion">
+                <div>
+                  <dt>Trạng thái</dt>
+                  <dd>{ticket.dismissalReason ? 'Đóng do nhãn sai' : 'Đã xử lý'}</dd>
+                </div>
+                <div>
+                  <dt>Người hoàn tất</dt>
+                  <dd>
+                    {completion?.actorId
+                      ? (staffNames[completion.actorId] ?? 'Nhân sự')
+                      : completion
+                        ? 'Hệ thống'
+                        : 'Chưa có thông tin'}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Thời gian hoàn tất</dt>
+                  <dd>
+                    {ticket.resolvedAt
+                      ? formatHotelDateTime(ticket.resolvedAt)
+                      : 'Chưa có thông tin'}
+                  </dd>
+                </div>
+              </dl>
+              {!ticket.dismissalReason && (
+                <p className="qm-ticket-completed-result">
+                  {ticket.actionTaken || 'Chưa có kết quả được ghi nhận.'}
+                </p>
+              )}
+              {reopen.isError && <Alert type="error" showIcon title={qualityError(reopen.error)} />}
+              {editable && data.allowedStatuses.includes('IN_PROGRESS') && (
+                <>
+                  <p>
+                    Chỉ mở lại nếu lần khắc phục này chưa đạt. Nếu vấn đề xảy ra ở đợt sau, hãy tạo
+                    ticket mới và ghi mã ticket này để tham chiếu.
+                  </p>
+                  <Button loading={reopen.isPending} onClick={() => reopen.mutate()}>
+                    Mở lại xử lý
+                  </Button>
+                </>
+              )}
+            </>
+          ) : editable ? (
+            <TicketEditor
+              key={`${ticket.id}:${ticket.version}`}
+              data={data}
+              onEdit={() => setSaved(false)}
+              refresh={refresh}
+              onDismiss={data.canDismiss ? () => setDismissal(data) : undefined}
+            />
+          ) : (
+            <>
+              <p>Quản lý cập nhật tiến độ sau khi trao đổi với bộ phận phụ trách.</p>
+              <p>{ticket.actionTaken}</p>
+            </>
+          )}
         </section>
         <div className="qm-ticket-side">
-          {review && (
-            <section className="qm-panel qm-operation-content">
-              <h2>Review gốc</h2>
-              <small className="qm-muted">
-                {sources[review.source]} · {formatHotelDateTime(review.createdAt)}
-                {review.roomNo && ` · Phòng ${review.roomNo}`}
-                {review.rating !== null &&
-                  review.rating !== undefined &&
-                  ` · ${review.rating}/5 sao`}
-              </small>
-              <p className="qm-full-review">{review.text || 'Review chỉ có số sao.'}</p>
-              {reviewAspect && (
-                <div>
-                  <Tag>
-                    {reviewAspect.label} · {sentiments[effectiveSentiment(reviewAspect)]}
-                  </Tag>
-                </div>
-              )}
-              {scope?.role !== 'QM_STAFF' && (
-                <Link
-                  to={`${ROUTE_PATHS.qualityReviews}?${qualitySearch(period, { review: review.id })}`}
-                >
-                  Xem nhãn và phản hồi của review
-                </Link>
-              )}
-            </section>
-          )}
+          <TicketRelatedReviews
+            reviews={relatedReviews}
+            scope={scope}
+            aspect={reviewAspect}
+            primaryReviewId={review?.id}
+          />
           <section className="qm-panel qm-operation-content">
             <h2>Dòng thời gian</h2>
             {comment.isError && <Alert type="error" showIcon title={qualityError(comment.error)} />}
-            <Form
-              form={commentForm}
-              layout="vertical"
-              onFinish={({ comment: value }) => comment.mutate(value.trim())}
-            >
-              <Form.Item
-                name="comment"
-                label="Bình luận"
-                rules={[{ required: true, whitespace: true, message: 'Nhập nội dung bình luận.' }]}
+            {editable && active && (
+              <Form
+                form={commentForm}
+                layout="vertical"
+                onFinish={({ comment: value }) => comment.mutate(value.trim())}
               >
-                <Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={4000} />
-              </Form.Item>
-              <Button htmlType="submit" loading={comment.isPending}>
-                Gửi bình luận
-              </Button>
-            </Form>
+                <Form.Item
+                  name="comment"
+                  label="Bình luận"
+                  rules={[
+                    { required: true, whitespace: true, message: 'Nhập nội dung bình luận.' },
+                  ]}
+                >
+                  <Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={4000} />
+                </Form.Item>
+                <Button htmlType="submit" loading={comment.isPending}>
+                  Gửi bình luận
+                </Button>
+              </Form>
+            )}
             {events.length ? (
               <Timeline
                 className="qm-ticket-history"
@@ -259,158 +303,73 @@ function Detail({ data, scope }: { data: TicketDetail; scope: QualityScope }) {
   );
 }
 
-type Values = {
-  status: TicketStatus;
-  assignee?: string;
-  routeToSuggested?: boolean;
-  rootCause?: string;
-  actionTaken?: string;
-};
+type Values = { status: TicketStatus; actionTaken?: string };
 
 function TicketEditor({
   data,
-  assign,
   onEdit,
   refresh,
   onDismiss,
 }: {
   data: TicketDetail;
-  assign: boolean;
   onEdit: () => void;
   refresh: () => Promise<void>;
   onDismiss?: () => void;
 }) {
-  const { ticket, staffNames, allowedStatuses, suggestedDepartment, departmentName } = data;
+  const { ticket, allowedStatuses } = data;
   const [form] = Form.useForm<Values>();
   const desired = Form.useWatch('status', form) ?? ticket.status;
-  const routeToSuggested = Form.useWatch('routeToSuggested', form);
-  const result = Form.useWatch('actionTaken', form) ?? ticket.actionTaken ?? '';
   const dismissed = Boolean(ticket.dismissalReason) && desired === 'CLOSED';
-  const required = desired === 'RESOLVED' || (desired === 'CLOSED' && !dismissed);
-  const assignees = useQuery({
-    queryKey: ['quality', 'assignees', ticket.id, ticket.departmentId],
-    queryFn: ({ signal }) => qualityOperations.assignees(ticket.id, signal),
-    enabled: assign,
-  });
-  const available = assignees.data ?? [];
-  const choices =
-    ticket.assigneeId && !available.some((member) => member.id === ticket.assigneeId)
-      ? [
-          ...available,
-          { id: ticket.assigneeId, name: staffNames[ticket.assigneeId] ?? 'Nhân sự hiện tại' },
-        ]
-      : available;
   const patch = useMutation({
     mutationFn: (values: TicketPatch) => qualityOperations.patchTicket(ticket.id, values),
     onSuccess: refresh,
   });
-  const requiredRule = { required, whitespace: true };
   return (
     <>
       {patch.isError && <Alert type="error" showIcon title={qualityError(patch.error)} />}
-      {assign && assignees.isError && (
-        <QualityLoadError retry={assignees.refetch} error={assignees.error} />
-      )}
+      <p>Mới → Đang xử lý → Đã xử lý. Nhập kết quả trước khi hoàn tất.</p>
       <Form
         form={form}
         layout="vertical"
         onValuesChange={onEdit}
-        initialValues={{
-          status: ticket.status,
-          assignee: ticket.assigneeId ?? undefined,
-          rootCause: ticket.rootCause ?? '',
-          actionTaken: ticket.actionTaken ?? '',
-        }}
-        onFinish={(values) => {
-          const changes: TicketPatch = {
+        initialValues={{ status: ticket.status, actionTaken: ticket.actionTaken ?? '' }}
+        onFinish={(values) =>
+          patch.mutate({
             version: ticket.version,
             status: values.status,
-            rootCause: values.rootCause,
             actionTaken: values.actionTaken,
-          };
-          if (values.routeToSuggested && suggestedDepartment) {
-            changes.routeDepartmentId = suggestedDepartment.id;
-          } else if (assign && values.assignee !== (ticket.assigneeId ?? undefined)) {
-            if (values.assignee) changes.assigneeId = values.assignee;
-            else changes.clearAssignee = true;
-          }
-          patch.mutate(changes);
-        }}
+          })
+        }
       >
-        {suggestedDepartment && (
-          <Form.Item className="qm-ticket-route" name="routeToSuggested" valuePropName="checked">
-            <Checkbox>Chuyển đến {suggestedDepartment.name} theo khía cạnh của ticket</Checkbox>
-          </Form.Item>
-        )}
-        <div className="qm-ticket-fields">
-          <Form.Item label="Trạng thái xử lý" name="status">
-            <Select
-              aria-label="Trạng thái xử lý"
-              options={[ticket.status, ...allowedStatuses].map((value) => ({
-                value,
-                label: ticketStatuses[value],
-              }))}
+        <Form.Item label="Trạng thái xử lý" name="status">
+          <Select
+            aria-label="Trạng thái xử lý"
+            options={[ticket.status, ...allowedStatuses].map((value) => ({
+              value,
+              label: ticketStatuses[value],
+            }))}
+          />
+        </Form.Item>
+        {!dismissed && (ticket.status !== 'OPEN' || desired !== 'OPEN') && (
+          <Form.Item
+            label="Kết quả xử lý"
+            name="actionTaken"
+            dependencies={['status']}
+            extra="Ghi việc đã làm và kết quả. Bắt buộc khi chuyển sang Đã xử lý."
+            rules={[
+              ({ getFieldValue }) => ({
+                required: getFieldValue('status') === 'RESOLVED',
+                whitespace: true,
+                message: 'Nhập kết quả xử lý trước khi hoàn tất ticket.',
+              }),
+            ]}
+          >
+            <Input.TextArea
+              autoSize={{ minRows: 4, maxRows: 8 }}
+              maxLength={4000}
+              placeholder="Ví dụ: Đã thông tắc đường thoát nước và kiểm tra lại, nước thoát bình thường."
             />
           </Form.Item>
-          {assign && (
-            <Form.Item
-              label="Người phụ trách"
-              name="assignee"
-              extra={
-                !routeToSuggested && assignees.isSuccess && !available.length
-                  ? `${departmentName} chưa có nhân sự được cấu hình để nhận ticket.`
-                  : undefined
-              }
-            >
-              <Select
-                aria-label="Người phụ trách"
-                allowClear
-                showSearch={{ optionFilterProp: 'label' }}
-                loading={assignees.isPending}
-                disabled={
-                  Boolean(routeToSuggested) ||
-                  assignees.isError ||
-                  assignees.isPending ||
-                  !choices.length
-                }
-                placeholder={
-                  routeToSuggested ? 'Bộ phận mới sẽ tiếp nhận' : 'Chọn nhân sự (tùy chọn)'
-                }
-                options={choices.map(({ id, name }) => ({ value: id, label: name }))}
-              />
-            </Form.Item>
-          )}
-        </div>
-        {!dismissed && (
-          <>
-            {(ticket.status === 'OPEN' || desired === 'IN_PROGRESS' || required) && (
-              <TicketHandlingSuggestions
-                aspectCode={ticket.aspectCode}
-                result={result}
-                onAdd={(value) => {
-                  form.setFieldValue('actionTaken', value);
-                  onEdit();
-                }}
-              />
-            )}
-            <Form.Item
-              label="Kết quả xử lý"
-              name="actionTaken"
-              extra="Bắt buộc khi chuyển sang Đã xử lý. Ghi việc đã làm và kết quả kiểm tra."
-              rules={[
-                { ...requiredRule, message: 'Nhập kết quả xử lý trước khi hoàn tất ticket.' },
-              ]}
-            >
-              <Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={4000} />
-            </Form.Item>
-            <Form.Item
-              label="Nguyên nhân gốc (tùy chọn)"
-              name="rootCause"
-              extra="Ghi nguyên nhân đã xác minh nếu cần theo dõi."
-            >
-              <Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={4000} />
-            </Form.Item>
-          </>
         )}
         <div className="qm-operation-toolbar">
           <Button type="primary" htmlType="submit" loading={patch.isPending}>

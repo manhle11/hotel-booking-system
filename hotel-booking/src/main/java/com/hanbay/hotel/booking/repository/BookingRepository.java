@@ -26,6 +26,14 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
     @Query("select b.order.id from Booking b where b.id = :bookingId")
     Optional<UUID> findOrderIdByBookingId(@Param("bookingId") UUID bookingId);
 
+    @Query(
+            """
+            select b from Booking b left join fetch b.order o join fetch b.roomType
+            where o.id in :orderIds or (o.id is null and b.id in :bookingIds)
+            """)
+    java.util.List<Booking> findArrivalOrderMembers(
+            @Param("orderIds") Collection<UUID> orderIds, @Param("bookingIds") Collection<UUID> bookingIds);
+
     boolean existsByAssignedRoomId(UUID roomId);
 
     @Query(

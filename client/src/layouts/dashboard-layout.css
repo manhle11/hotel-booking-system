@@ -6,12 +6,86 @@
   position: sticky !important;
   top: 0;
   height: 100vh;
-  overflow: auto;
+  overflow: hidden;
+}
+
+.dashboard-shell__sider .ant-layout-sider-children {
+  display: flex;
+  flex-direction: column;
+}
+
+.dashboard-shell__quick-action {
+  flex-shrink: 0;
+  padding: 8px 16px 20px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.dashboard-shell__create-booking {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-weight: 600;
+  height: 40px;
+  border: 1px solid #31506a;
+  border-radius: 8px;
+  background: #17364e;
+  color: #fff;
+  font-size: 14px;
+}
+
+.dashboard-shell__create-booking:hover {
+  border-color: #7796ae;
+  background: #21465f;
+  color: #fff;
+}
+
+.dashboard-shell__create-booking:focus-visible {
+  outline: 2px solid #8fb6d2;
+  outline-offset: 3px;
+}
+
+.dashboard-shell__navigation {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-block: 10px 20px;
+  scrollbar-width: thin;
+  scrollbar-color: #31506a transparent;
+}
+
+.dashboard-shell__navigation .ant-menu-item,
+.dashboard-shell__navigation .ant-menu-submenu-title {
+  height: 44px;
+  margin-block: 4px;
+  border-radius: 8px;
+  font-size: 14px;
+  line-height: 44px;
+}
+
+.dashboard-shell__navigation .ant-menu-sub .ant-menu-item {
+  height: 38px;
+  font-size: 13px;
+  line-height: 38px;
+}
+
+.dashboard-shell__navigation .ant-menu-dark .ant-menu-item-selected {
+  background: #17364e;
+  color: #fff;
+  font-weight: 600;
+}
+
+.dashboard-shell__navigation .ant-menu-submenu-selected > .ant-menu-submenu-title {
+  color: #fff;
+  font-weight: 600;
 }
 
 .dashboard-shell__brand {
   display: flex;
   height: 64px;
+  flex-shrink: 0;
   align-items: center;
   gap: 12px;
   padding-inline: 24px;

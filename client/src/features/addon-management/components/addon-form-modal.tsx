@@ -1,4 +1,6 @@
-import { Form, Input, InputNumber, Select, Modal, type FormInstance } from 'antd';
+import { Form, Input, InputNumber, Select, type FormInstance } from 'antd';
+import dayjs from 'dayjs';
+import { CatalogEditorDrawer } from '../../../components/catalog/catalog-workspace';
 import { useEffect } from 'react';
 
 import type { AddOnFormValues, AddOnManagementItem } from '../types/addon-management';
@@ -36,7 +38,7 @@ export function AddOnFormModal({
   }, [editing, form, open]);
 
   return (
-    <Modal
+    <CatalogEditorDrawer
       title={editing ? 'Cập nhật dịch vụ bổ sung' : 'Thêm dịch vụ bổ sung'}
       open={open}
       okText={editing ? 'Lưu thay đổi' : 'Tạo dịch vụ'}
@@ -44,9 +46,20 @@ export function AddOnFormModal({
       confirmLoading={loading}
       destroyOnHidden
       onCancel={onCancel}
-      onOk={() => void form.validateFields().then((values) => onSubmit(values, form))}
+      onOk={() => form.submit()}
     >
-      <Form form={form} layout="vertical" requiredMark="optional">
+      {editing && (
+        <p className="catalog-secondary">
+          Cập nhật: {dayjs(editing.updatedAt ?? editing.createdAt).format('DD/MM/YYYY HH:mm')}
+        </p>
+      )}
+      <Form
+        form={form}
+        layout="vertical"
+        requiredMark="optional"
+        disabled={loading}
+        onFinish={(values) => onSubmit(values, form)}
+      >
         <Form.Item
           name="code"
           label="Mã dịch vụ"
@@ -113,6 +126,6 @@ export function AddOnFormModal({
           />
         </Form.Item>
       </Form>
-    </Modal>
+    </CatalogEditorDrawer>
   );
 }

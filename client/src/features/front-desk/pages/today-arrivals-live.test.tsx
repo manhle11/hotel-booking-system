@@ -17,7 +17,7 @@ import {
 import { MemoryRouter } from 'react-router-dom';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getTodayArrivals, getArrivalWork } from '../api/front-desk-api';
+import { getTodayArrivals, getArrivalWork, getArrivalOrders } from '../api/front-desk-api';
 import { refreshArrivalsAfterCheckIn, useArrivals } from '../api/front-desk-query';
 import type { TodayArrival } from '../types/today-arrivals';
 import { TodayArrivalsPage } from './today-arrivals-page';
@@ -25,6 +25,7 @@ import { TodayArrivalsPage } from './today-arrivals-page';
 vi.mock('../api/front-desk-api', () => ({
   getTodayArrivals: vi.fn(),
   getArrivalWork: vi.fn(),
+  getArrivalOrders: vi.fn(),
 }));
 
 vi.mock('../../authentication/providers/auth-context', () => ({
@@ -69,6 +70,21 @@ beforeEach(() => {
   vi.mocked(getArrivalWork).mockImplementation(async (params) =>
     vi.mocked(getTodayArrivals)(params),
   );
+  vi.mocked(getArrivalOrders).mockImplementation(async (params, group) => {
+    const data = await getArrivalWork(params, group);
+    return {
+      ...data,
+      content: data.content.map((room) => ({
+        key: `BOOKING:${room.bookingId}`,
+        orderCode: null,
+        contact: room.primaryGuest,
+        matchedBookingIds: [room.bookingId],
+        rooms: [room],
+        zone: 'Asia/Ho_Chi_Minh',
+        serverNow: '2026-11-12T05:00:00Z',
+      })),
+    };
+  });
   globalThis.ResizeObserver = class {
     observe() {}
     unobserve() {}

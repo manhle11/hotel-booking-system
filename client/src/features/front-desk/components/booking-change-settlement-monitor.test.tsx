@@ -116,10 +116,44 @@ function mount(page = <BookingChangeSettlementMonitor />) {
 describe('giám sát thu hoàn sau đổi lịch', () => {
   it('opens the monitoring section from the cancellation/rescheduling page', async () => {
     mount(<BookingChangeRequestsPage />);
-    fireEvent.click(screen.getByRole('tab', { name: 'Giám sát thu / hoàn' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Thu / hoàn phát sinh' }));
     await screen.findByText('ORD-MONITOR');
     expect(listBookingChangeSettlements).toHaveBeenCalledWith('', 0);
     expect(screen.getByText('Quá hạn thu')).toBeTruthy();
+  });
+
+  it('keeps the submitted search and page when switching between requests and settlement', async () => {
+    vi.mocked(listBookingChangeSettlements).mockResolvedValue({
+      content: [item],
+      page: 0,
+      size: 20,
+      totalElements: 40,
+      totalPages: 2,
+      first: true,
+      last: false,
+    });
+    mount(<BookingChangeRequestsPage />);
+    expect(listBookingChangeSettlements).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('tab', { name: 'Thu / hoàn phát sinh' }));
+    const search = await screen.findByLabelText('Tìm booking hoặc đơn đổi lịch');
+    fireEvent.change(search, { target: { value: 'ORD-MONITOR' } });
+    fireEvent.keyDown(search, { key: 'Enter', code: 'Enter' });
+    await waitFor(() =>
+      expect(listBookingChangeSettlements).toHaveBeenLastCalledWith('ORD-MONITOR', 0),
+    );
+    fireEvent.click(screen.getByTitle('Next Page'));
+    await waitFor(() =>
+      expect(listBookingChangeSettlements).toHaveBeenLastCalledWith('ORD-MONITOR', 1),
+    );
+    fireEvent.click(screen.getByRole('tab', { name: 'Yêu cầu khách' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Thu / hoàn phát sinh' }));
+    expect(screen.getByLabelText('Tìm booking hoặc đơn đổi lịch')).toHaveProperty(
+      'value',
+      'ORD-MONITOR',
+    );
+    await waitFor(() =>
+      expect(listBookingChangeSettlements).toHaveBeenLastCalledWith('ORD-MONITOR', 1),
+    );
   });
 
   it('shows live debt and only marks payment complete after the refreshed receipt data settles it', async () => {

@@ -381,7 +381,7 @@ describe('BookingOrderPage regression flows', () => {
     accountId = null;
     vi.mocked(getBookingOrder).mockResolvedValue({ ...completed, reviewOwner: false });
     mount(<BookingOrderPage />, client);
-    await screen.findByText('Đã xác nhận 2 phòng');
+    await screen.findByText('Bạn đã trả phòng và hoàn tất kỳ lưu trú.');
     expect(screen.queryByText('Đánh giá sau lưu trú')).not.toBeInTheDocument();
     expect(getBookingOrder).toHaveBeenCalledTimes(3);
     client.clear();
@@ -501,8 +501,9 @@ describe('BookingOrderPage regression flows', () => {
       '4.200.000',
     );
     expect(screen.queryByAltText('Mã QR thanh toán PAY-TEST')).toBeNull();
-    expect(screen.getByText('Đã trả phòng')).toBeInTheDocument();
-    expect(screen.getByText('Đã nhận phòng')).toBeInTheDocument();
+    expect(screen.getAllByText('Đã trả phòng').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Đang lưu trú').length).toBeGreaterThan(0);
+    expect(screen.getByText('1 phòng đang lưu trú · 1 phòng đã trả phòng')).toBeInTheDocument();
   });
 
   it('uses the actual updated total in order history', async () => {

@@ -44,7 +44,7 @@ class QualityRoomCatalogResetIntegrationTest {
     @BeforeEach
     void emptyQuality() throws Exception {
         jdbc.execute(
-                "TRUNCATE qm_survey_invitation, qm_notification_outbox, qm_survey_token, qm_ticket_event, qm_ticket, qm_review_aspect, qm_review");
+                "TRUNCATE qm_ticket_review, qm_survey_invitation, qm_notification_outbox, qm_survey_token, qm_ticket_event, qm_ticket, qm_review_aspect, qm_review");
         jdbc.execute("REFRESH MATERIALIZED VIEW mv_qm_aspect_daily");
         execute(script);
     }

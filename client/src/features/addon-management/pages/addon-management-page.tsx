@@ -1,4 +1,4 @@
-import { EditOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
+import { ReloadOutlined } from '@ant-design/icons';
 import type { TableProps } from 'antd';
 import {
   App,
@@ -6,17 +6,13 @@ import {
   Button,
   Card,
   Empty,
-  Flex,
   Input,
   Pagination,
   Select,
-  Space,
   Table,
-  Tag,
   Typography,
   type FormInstance,
 } from 'antd';
-import dayjs from 'dayjs';
 import { useEffect, useMemo, useState } from 'react';
 
 import type { ApiClientError } from '../../../types/api';
@@ -24,7 +20,14 @@ import { AddOnFormModal } from '../components/addon-form-modal';
 import { useAddOnMutations, useManagedAddOns } from '../hooks/use-addon-management';
 import type { AddOnFormValues, AddOnManagementItem } from '../types/addon-management';
 import { getAddOnErrorMessage, getAddOnFieldErrors } from '../utils/addon-error-mapper';
-import './addon-management-page.css';
+import {
+  CatalogWorkspace,
+  CatalogHeader,
+  CatalogStatus,
+  CatalogRowActions,
+  CatalogTableHint,
+  CatalogSort,
+} from '../../../components/catalog/catalog-workspace';
 import { addOnUnitLabel } from '../../booking/types/addon-unit';
 
 const PAGE_SIZE = 10;
@@ -133,89 +136,104 @@ export function AddOnManagementPage() {
   };
 
   const columns: TableProps<AddOnManagementItem>['columns'] = [
-    { title: 'Mã', dataIndex: 'code', sorter: true, width: 190 },
-    { title: 'Tên dịch vụ', dataIndex: 'name', sorter: true, width: 220 },
     {
-      title: 'Mô tả',
-      dataIndex: 'description',
-      ellipsis: true,
-      render: (value: string | null) => value || '—',
-    },
-    {
-      title: 'Giá',
-      dataIndex: 'price',
+      title: 'Dịch vụ',
+      dataIndex: 'name',
       sorter: true,
-      align: 'right',
-      width: 160,
-      render: (value: number, item) =>
-        `${money.format(value)}/${addOnUnitLabel(item.quantityUnit)}`,
-    },
-    {
-      title: 'Trạng thái',
-      dataIndex: 'active',
-      sorter: true,
-      width: 150,
-      render: (value: boolean) =>
-        value ? <Tag color="green">Đang hoạt động</Tag> : <Tag>Ngừng hoạt động</Tag>,
-    },
-    {
-      title: 'Cập nhật',
-      dataIndex: 'updatedAt',
-      width: 150,
-      render: (value: string | null, item) =>
-        dayjs(value ?? item.createdAt).format('DD/MM/YYYY HH:mm'),
-    },
-    {
-      title: 'Thao tác',
-      key: 'actions',
-      fixed: 'right',
-      width: 220,
+      sortOrder: sort === 'name,asc' ? 'ascend' : sort === 'name,desc' ? 'descend' : null,
+      sortDirections: ['ascend', 'descend'],
+      width: 270,
       render: (_, item) => (
-        <Space>
-          <Button
-            icon={<EditOutlined />}
+        <div className="catalog-cell">
+          <button
+            className="catalog-name"
             onClick={() => {
               setEditing(item);
               setFormOpen(true);
             }}
           >
-            Sửa
-          </Button>
-          <Button
-            danger={item.active}
-            loading={statusMutation.isPending && statusMutation.variables?.id === item.id}
-            onClick={() => confirmStatus(item)}
-          >
-            {item.active ? 'Ngừng' : 'Kích hoạt'}
-          </Button>
-        </Space>
+            {item.name}
+          </button>
+          <Typography.Text type="secondary">{item.code}</Typography.Text>
+        </div>
+      ),
+    },
+    {
+      title: 'Mô tả',
+      dataIndex: 'description',
+      render: (value) => (
+        <Typography.Paragraph style={{ margin: 0 }} ellipsis={{ rows: 2, tooltip: value }}>
+          {value || '—'}
+        </Typography.Paragraph>
+      ),
+    },
+    {
+      title: 'Giá / đơn vị',
+      dataIndex: 'price',
+      sorter: true,
+      sortOrder: sort === 'price,asc' ? 'ascend' : sort === 'price,desc' ? 'descend' : null,
+      sortDirections: ['ascend', 'descend'],
+      align: 'right',
+      width: 190,
+      render: (value, item) => (
+        <span className="catalog-money">
+          {money.format(value)} / {addOnUnitLabel(item.quantityUnit)}
+        </span>
+      ),
+    },
+    {
+      title: 'Trạng thái',
+      dataIndex: 'active',
+      sorter: true,
+      sortOrder: sort === 'active,asc' ? 'ascend' : sort === 'active,desc' ? 'descend' : null,
+      sortDirections: ['ascend', 'descend'],
+      width: 165,
+      render: (value) => (
+        <CatalogStatus tone={value ? 'active' : 'paused'}>
+          {value ? 'Đang hoạt động' : 'Ngừng hoạt động'}
+        </CatalogStatus>
+      ),
+    },
+    {
+      title: 'Thao tác',
+      key: 'actions',
+      fixed: 'right',
+      width: 150,
+      render: (_, item) => (
+        <CatalogRowActions
+          name={item.name}
+          busy={statusMutation.isPending}
+          onEdit={() => {
+            setEditing(item);
+            setFormOpen(true);
+          }}
+          items={[
+            {
+              key: 'status',
+              danger: item.active,
+              label: item.active ? 'Ngừng cung cấp' : 'Kích hoạt dịch vụ',
+              onClick: () => confirmStatus(item),
+            },
+          ]}
+        />
       ),
     },
   ];
 
   return (
-    <Space orientation="vertical" size="large" className="addon-management-page">
-      <Flex justify="space-between" align="flex-start" gap="middle" wrap>
-        <div>
-          <Typography.Title level={2}>Quản lý dịch vụ bổ sung</Typography.Title>
-          <Typography.Text type="secondary">
-            Quản lý các dịch vụ khách có thể chọn khi đặt phòng.
-          </Typography.Text>
-        </div>
-        <Button
-          type="primary"
-          icon={<PlusOutlined />}
-          onClick={() => {
-            setEditing(null);
-            setFormOpen(true);
-          }}
-        >
-          Thêm dịch vụ
-        </Button>
-      </Flex>
+    <CatalogWorkspace>
+      <CatalogHeader
+        title="Dịch vụ bổ sung"
+        description="Quản lý dịch vụ khách có thể chọn thêm khi đặt phòng."
+        createLabel="Thêm dịch vụ"
+        onCreate={() => {
+          setEditing(null);
+          setFormOpen(true);
+        }}
+      />
 
       <Card>
-        <Flex gap="middle" wrap className="addon-management-toolbar">
+        <div className="catalog-toolbar">
           <Input.Search
             aria-label="Tìm dịch vụ bổ sung"
             allowClear
@@ -241,11 +259,33 @@ export function AddOnManagementPage() {
               setPage(0);
             }}
           />
-          <Button icon={<ReloadOutlined />} onClick={() => void addOnsQuery.refetch()}>
-            Tải lại
+          <Button
+            icon={<ReloadOutlined aria-hidden="true" />}
+            loading={addOnsQuery.isFetching}
+            onClick={() => void addOnsQuery.refetch()}
+          >
+            Làm mới
           </Button>
-        </Flex>
+        </div>
 
+        {!addOnsQuery.isError && (
+          <div className="catalog-summary">
+            <strong>{addOnsQuery.data?.totalElements ?? 0}</strong> dịch vụ phù hợp
+            <CatalogSort
+              value={sort}
+              onChange={(value) => {
+                setSort(value);
+                setPage(0);
+              }}
+              fields={[
+                ['name', 'Tên'],
+                ['code', 'Mã'],
+                ['price', 'Giá'],
+                ['active', 'Trạng thái'],
+              ]}
+            />
+          </div>
+        )}
         {addOnsQuery.isError ? (
           <Alert
             type="error"
@@ -260,13 +300,15 @@ export function AddOnManagementPage() {
           />
         ) : (
           <>
+            <CatalogTableHint />
             <Table<AddOnManagementItem>
               rowKey="id"
               loading={addOnsQuery.isLoading}
               dataSource={addOnsQuery.data?.content ?? []}
               columns={columns}
               pagination={false}
-              scroll={{ x: 1250 }}
+              tableLayout="fixed"
+              scroll={{ x: 1010 }}
               locale={{
                 emptyText: (
                   <Empty
@@ -287,7 +329,7 @@ export function AddOnManagementPage() {
             />
             {(addOnsQuery.data?.totalElements ?? 0) > 0 && (
               <Pagination
-                align="center"
+                align="end"
                 current={(addOnsQuery.data?.page ?? 0) + 1}
                 pageSize={PAGE_SIZE}
                 total={addOnsQuery.data?.totalElements ?? 0}
@@ -307,6 +349,6 @@ export function AddOnManagementPage() {
         onCancel={closeForm}
         onSubmit={submitForm}
       />
-    </Space>
+    </CatalogWorkspace>
   );
 }

@@ -311,6 +311,91 @@ class DashboardSortingIntegrationTest {
     }
 
     @Test
+    void financeDatesUseHotelMidnightAndRefundFiltersApplyBeforePagination() throws Exception {
+        String[] instants = {"2026-11-02T16:59:59Z", "2026-11-02T17:00:00Z", "2026-11-03T17:00:00Z"};
+        for (int i = 0; i < payments.size(); i++) {
+            jdbc.update(
+                    "UPDATE payments SET created_at = ?::timestamptz WHERE id = ?",
+                    instants[i],
+                    payments.get(i).getId());
+            jdbc.update(
+                    "UPDATE payment_webhook_events SET received_at = ?::timestamptz WHERE id = ?",
+                    instants[i],
+                    events.get(i).getId());
+            jdbc.update(
+                    "UPDATE payment_refunds SET requested_at = ?::timestamptz WHERE payment_id = ?",
+                    instants[i],
+                    payments.get(i).getId());
+        }
+        jdbc.update(
+                "UPDATE payment_refunds SET status = 'SUCCESS', refunded_at = ?::timestamptz WHERE payment_id = ?",
+                "2026-11-03T00:00:00Z",
+                payments.get(1).getId());
+        em.clear();
+        for (String endpoint : List.of("payments", "webhook-events")) {
+            mvc.perform(get("/api/v1/payment-monitoring/" + endpoint)
+                            .param("fromDate", "2026-11-03")
+                            .param("toDate", "2026-11-03")
+                            .param("size", "1"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.totalElements").value(1));
+            mvc.perform(get("/api/v1/payment-monitoring/" + endpoint)
+                            .param("fromDate", "2026-11-04")
+                            .param("toDate", "2026-11-03"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.errors.toDate").exists());
+        }
+        mvc.perform(get("/api/v1/payment-monitoring/payments")
+                        .param("fromDate", "2026-11-03")
+                        .param("toDate", "2026-11-03")
+                        .param("status", "SUCCESS")
+                        .param("sort", "amount,desc"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(0));
+        mvc.perform(get("/api/v1/payment-monitoring/refunds")
+                        .param("status", "ALL")
+                        .param("fromDate", "2026-11-03")
+                        .param("toDate", "2026-11-03"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(1))
+                .andExpect(jsonPath("$.data.content[0].status").value("SUCCESS"))
+                .andExpect(jsonPath("$.data.content[0].accountNumber").value("001001"))
+                .andExpect(jsonPath("$.data.content[0].refundMethod").value("BANK_TRANSFER"));
+        mvc.perform(get("/api/v1/payment-monitoring/refunds")
+                        .param("status", "PENDING")
+                        .param("fromDate", "2026-11-03")
+                        .param("toDate", "2026-11-03"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(0));
+        mvc.perform(get("/api/v1/payment-monitoring/refunds"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(2));
+        mvc.perform(get("/api/v1/payment-monitoring/refunds")
+                        .param("status", "ALL")
+                        .param("keyword", "SORT")
+                        .param("sort", "amount,asc")
+                        .param("page", "1")
+                        .param("size", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(3))
+                .andExpect(jsonPath("$.data.content[0].amount").value(20));
+        mvc.perform(get("/api/v1/payment-monitoring/refunds")
+                        .param("status", "SUCCESS")
+                        .param("keyword", "001001"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(1));
+        mvc.perform(get("/api/v1/payment-monitoring/refunds")
+                        .param("status", "ALL")
+                        .param("keyword", "%"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(0));
+        mvc.perform(get("/api/v1/payment-monitoring/refunds").param("status", "unknown"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/api/v1/payment-monitoring/refunds").param("keyword", "x".repeat(151)))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     @WithMockUser(roles = "HOUSEKEEPER")
     void housekeepingSortsAcrossPagesAndOnlyReturnsRoomsStillRequiringCleaning() throws Exception {
         for (var status : List.of(RoomStatus.AVAILABLE, RoomStatus.OCCUPIED, RoomStatus.MAINTENANCE)) {
@@ -377,5 +462,72 @@ class DashboardSortingIntegrationTest {
     void sortedHousekeepingEndpointStillRequiresHousekeeperRole() throws Exception {
         mvc.perform(get("/api/v1/housekeeping/rooms").param("sort", "roomNumber,asc"))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void roomFiltersApplyBeforeCountingAndPaginating() throws Exception {
+        mvc.perform(get("/api/v1/management/rooms")
+                        .param("status", "DIRTY")
+                        .param("sort", "roomNumber,asc")
+                        .param("size", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(2))
+                .andExpect(jsonPath("$.data.totalPages").value(2))
+                .andExpect(jsonPath("$.data.content[0].roomNumber").value("10"));
+        mvc.perform(get("/api/v1/management/rooms")
+                        .param("status", "DIRTY")
+                        .param("sort", "roomNumber,asc")
+                        .param("size", "1")
+                        .param("page", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[0].roomNumber").value("100"));
+        mvc.perform(get("/api/v1/management/rooms")
+                        .param("search", " 10 ")
+                        .param("floor", "3")
+                        .param("roomTypeId", rooms.get(2).getRoomType().getId().toString())
+                        .param("status", "DIRTY"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(1))
+                .andExpect(jsonPath("$.data.content[0].roomNumber").value("10"));
+        mvc.perform(get("/api/v1/management/rooms").param("search", "%"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(0));
+        mvc.perform(get("/api/v1/management/rooms").param("status", "INVALID")).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void roomTypeFiltersCombineCategoryStatusAndLiteralSearch() throws Exception {
+        var category = com.hanbay.hotel.room.domain.RoomCategory.builder()
+                .code("CAT-FILTER")
+                .name("Nhóm kiểm thử")
+                .build();
+        em.persist(category);
+        rooms.get(0).getRoomType().assignCategory(category);
+        rooms.get(2).getRoomType().assignCategory(category);
+        rooms.get(2).getRoomType().deactivate();
+        em.flush();
+        mvc.perform(get("/api/v1/management/room-types")
+                        .param("categoryId", category.getId().toString())
+                        .param("size", "1")
+                        .param("sort", "name,asc"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(2))
+                .andExpect(jsonPath("$.data.totalPages").value(2));
+        mvc.perform(get("/api/v1/management/room-types")
+                        .param("categoryId", category.getId().toString())
+                        .param("status", "INACTIVE")
+                        .param("search", "sOrT-2"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(1))
+                .andExpect(jsonPath("$.data.content[0].code").value("SORT-2"));
+        mvc.perform(get("/api/v1/management/room-types").param("search", " ALP "))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(1))
+                .andExpect(jsonPath("$.data.content[0].name").value("Alpha"));
+        mvc.perform(get("/api/v1/management/room-types").param("search", "%"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(0));
+        mvc.perform(get("/api/v1/management/room-types").param("search", "a".repeat(151)))
+                .andExpect(status().isBadRequest());
     }
 }

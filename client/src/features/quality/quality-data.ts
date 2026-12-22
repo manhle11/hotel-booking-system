@@ -37,10 +37,10 @@ export const sentiments: Record<Sentiment, string> = {
 };
 
 export const ticketStatuses = {
-  OPEN: 'Đang mở',
+  OPEN: 'Mới',
   IN_PROGRESS: 'Đang xử lý',
   RESOLVED: 'Đã xử lý',
-  CLOSED: 'Đã đóng',
+  CLOSED: 'Đã xử lý',
 } as const;
 export type TicketStatus = keyof typeof ticketStatuses;
 export type Severity = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
@@ -208,10 +208,13 @@ export const qualityApi = {
     (await apiClient.post<ApiResponse<Review>>(`/quality/reviews/${id}/reanalyze`)).data.data,
   createTicket: async (values: {
     title: string;
-    reviewId: string;
+    reviewId?: string;
+    reviewIds?: string[];
     aspectCode?: string;
     departmentId?: string;
     severity: Severity;
+    contactNote?: string;
+    slaDueAt?: string;
   }) => (await apiClient.post<ApiResponse<Ticket>>('/quality/tickets', values)).data.data,
   saveReplyDraft: async (id: string, text: string, version: number) =>
     (
@@ -266,6 +269,8 @@ export interface TicketRecord extends Ticket {
   guestReply: string | null;
   resolvedAt: string | null;
   version: number;
+  contactNote?: string | null;
+  verificationNote?: string | null;
 }
 
 export type TicketEvent = {
@@ -284,6 +289,12 @@ export type TicketEvent = {
     dismissalReason?: string;
     correctedAspect?: string;
     correctedSentiment?: Sentiment;
+    title?: string;
+    contactNote?: string;
+    previousDueAt?: string;
+    slaDueAt?: string;
+    actionTaken?: string;
+    verificationNote?: string;
   };
   createdAt: string;
 };
@@ -298,6 +309,7 @@ export type TicketDetail = {
   suggestedDepartment: { id: string; name: string } | null;
   reviewAspect: Aspect | null;
   canDismiss: boolean;
+  relatedReviews?: Review[];
 };
 
 export type TicketDismissal = {
@@ -314,11 +326,17 @@ export type TicketPatch = {
   routeDepartmentId?: string;
   rootCause?: string;
   actionTaken?: string;
+  title?: string;
+  contactNote?: string;
+  slaDueAt?: string;
+  verificationNote?: string;
 };
 
-export type TicketFilters = Period & {
+export type TicketFilters = Partial<Period> & {
   status?: TicketStatus;
   department?: string;
+  aspect?: string;
+  activeOnly?: boolean;
   page: number;
   size: number;
 };
@@ -352,6 +370,21 @@ export type AspectDetail = {
   impact: { ticketId: string; before: number | null; after: number | null }[];
 };
 
+export type AspectSummary = {
+  code: string;
+  label: string;
+  departmentId: string;
+  departmentName: string;
+  critical: boolean;
+  pos: number;
+  neg: number;
+  neu: number;
+  score: number | null;
+  openTickets: number;
+  inProgressTickets: number;
+  overdueTickets: number;
+};
+
 export type ReportType = 'weekly' | 'monthly';
 export type QualityReport = Period & { type: ReportType; overview: Overview; scores: Score[] };
 
@@ -371,6 +404,8 @@ export type Rule = RuleInput & { id: string };
 export type NotificationPreferences = { emailEnabled: boolean; emailConfigured: boolean };
 
 export const qualityOperations = {
+  aspectSummary: (period: Period, signal?: AbortSignal) =>
+    get<AspectSummary[]>('/aspects/summary', period, signal),
   tickets: (filters: TicketFilters, signal?: AbortSignal) =>
     get<PageResponse<TicketRecord>>('/tickets', filters, signal),
   ticket: (id: string, signal?: AbortSignal) =>

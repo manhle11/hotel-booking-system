@@ -1,6 +1,10 @@
 import { apiClient } from '../../../lib/axios';
 import type { ApiResponse } from '../../../types/api';
-import type { TodayArrivalsPage, TodayArrivalsParams } from '../types/today-arrivals';
+import type {
+  ArrivalOrdersPage,
+  TodayArrivalsPage,
+  TodayArrivalsParams,
+} from '../types/today-arrivals';
 import type { ArrivalGroup } from '../types/arrival-handling';
 
 export async function getArrivalWork(
@@ -28,4 +32,15 @@ export async function getOverdueArrivals(params: TodayArrivalsParams): Promise<T
     { params },
   );
   return response.data.data;
+}
+
+export async function getArrivalOrders(
+  params: TodayArrivalsParams,
+  group: ArrivalGroup,
+): Promise<ArrivalOrdersPage> {
+  return (
+    await apiClient.get<ApiResponse<ArrivalOrdersPage>>('/front-desk/arrivals/work/orders', {
+      params: { ...params, group },
+    })
+  ).data.data;
 }

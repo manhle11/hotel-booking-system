@@ -20,7 +20,8 @@ import { QualityRoomCategoriesPage } from './quality-room-categories-page';
 import { QualityRoomsPage } from './quality-rooms-page';
 import { readQualityPeriod } from './quality-search';
 import { QualityTicketDetailPage } from './quality-ticket-detail-page';
-import { TicketSla } from './quality-tickets-page';
+import { CreateQualityTicketDialog } from './quality-ticket-create';
+import { QualityTicketsPage, TicketSla } from './quality-tickets-page';
 
 const range = { from: '2026-01-01', to: '2026-01-31' };
 const id = '10000000-0000-4000-8000-000000000001';
@@ -81,19 +82,30 @@ function CurrentLocation() {
   return <output aria-label="Bộ lọc URL">{search}</output>;
 }
 
-function show(path: string) {
+function show(path: string, currentScope = scope) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
         <CurrentLocation />
         <Routes>
-          <Route element={<Outlet context={scope} />}>
+          <Route element={<Outlet context={currentScope} />}>
             <Route path="/quality" element={<QualityOverviewPage />} />
             <Route path="/quality/reviews" element={<QualityReviewsPage />} />
             <Route path="/quality/rooms" element={<QualityRoomsPage />} />
             <Route path="/quality/room-categories" element={<QualityRoomCategoriesPage />} />
             <Route path="/quality/tickets/:id" element={<QualityTicketDetailPage />} />
+            <Route path="/quality/tickets" element={<QualityTicketsPage />} />
+            <Route
+              path="/quality/create-ticket"
+              element={
+                <CreateQualityTicketDialog
+                  period={range}
+                  aspectCode={roomAspect.code}
+                  close={() => {}}
+                />
+              }
+            />
           </Route>
         </Routes>
       </MemoryRouter>
@@ -155,45 +167,305 @@ describe('quality workspace', () => {
     rerender(
       <TicketSla ticket={{ ...ticket, slaDueAt: new Date(Date.now() - 60_000).toISOString() }} />,
     );
-    expect(screen.getByText(/Quá SLA/)).toHaveClass('qm-negative');
+    expect(screen.getByText(/Quá hạn/)).toHaveClass('qm-negative');
     rerender(<TicketSla ticket={{ ...ticket, status: 'RESOLVED' }} />);
     expect(screen.getByText('Đã xử lý')).toBeVisible();
   });
 
-  it('shows the current department and saves a suggested transfer with handling notes', async () => {
-    const detail = ticketDetail;
-    const transferred = { ...detail.ticket, departmentId: 'housekeeping', version: 3 };
-    vi.spyOn(qualityOperations, 'ticket')
-      .mockResolvedValueOnce(detail)
-      .mockResolvedValue({
-        ...detail,
-        ticket: transferred,
-        departmentName: 'Buồng phòng',
-        suggestedDepartment: null,
-      });
-    vi.spyOn(qualityOperations, 'assignees').mockResolvedValue([]);
-    const patch = vi.spyOn(qualityOperations, 'patchTicket').mockResolvedValue(transferred);
+  it('starts processing without requiring optional fields', async () => {
+    vi.spyOn(qualityOperations, 'ticket').mockResolvedValue(ticketDetail);
+    const patch = vi.spyOn(qualityOperations, 'patchTicket').mockResolvedValue(ticketDetail.ticket);
     show(`/quality/tickets/${id}`);
-
-    expect(await screen.findByText('Lễ tân', { exact: true })).toBeVisible();
-    expect(screen.getByText('Chờ bộ phận tiếp nhận')).toBeVisible();
-    fireEvent.click(screen.getByRole('checkbox', { name: /Chuyển đến Buồng phòng/ }));
-    fireEvent.change(screen.getByLabelText('Nguyên nhân gốc (tùy chọn)'), {
-      target: { value: 'Sàn còn bụi' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Lưu xử lý' }));
-    expect(await screen.findByText('Buồng phòng', { exact: true })).toBeVisible();
-    expect(patch).toHaveBeenCalledWith(
-      id,
-      expect.objectContaining({
-        version: 2,
-        routeDepartmentId: 'housekeeping',
-        rootCause: 'Sàn còn bụi',
-      }),
+    fireEvent.mouseDown(await screen.findByRole('combobox', { name: 'Trạng thái xử lý' }));
+    fireEvent.click(
+      await screen.findByText('Đang xử lý', { selector: '.ant-select-item-option-content' }),
     );
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu xử lý' }));
+    await waitFor(() =>
+      expect(patch).toHaveBeenCalledWith(id, expect.objectContaining({ status: 'IN_PROGRESS' })),
+    );
+    expect(screen.queryByLabelText('Đầu mối liên hệ (tùy chọn)')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Nguyên nhân gốc (tùy chọn)')).not.toBeInTheDocument();
+    expect(screen.queryByText('Gợi ý các bước xử lý')).not.toBeInTheDocument();
   });
 
-  it('shows a handling checklist and confirms label errors without inventing a result', async () => {
+  it('requires a handling result before completing a ticket', async () => {
+    const detail = {
+      ...ticketDetail,
+      ticket: { ...ticketDetail.ticket, status: 'IN_PROGRESS' as const },
+      allowedStatuses: ['RESOLVED' as const],
+    };
+    vi.spyOn(qualityOperations, 'ticket').mockResolvedValue(detail);
+    vi.spyOn(qualityOperations, 'assignees').mockResolvedValue([]);
+    const patch = vi.spyOn(qualityOperations, 'patchTicket').mockResolvedValue(detail.ticket);
+    show(`/quality/tickets/${id}`);
+    const status = await screen.findByRole('combobox', { name: 'Trạng thái xử lý' });
+    fireEvent.mouseDown(status);
+    fireEvent.click(
+      await screen.findByText('Đã xử lý', { selector: '.ant-select-item-option-content' }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu xử lý' }));
+    expect(
+      await screen.findByText('Nhập kết quả xử lý trước khi hoàn tất ticket.'),
+    ).toBeInTheDocument();
+    expect(patch).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('Kết quả xử lý'), {
+      target: { value: 'Đã kiểm tra thực tế, đạt yêu cầu' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu xử lý' }));
+    await waitFor(() =>
+      expect(patch).toHaveBeenCalledWith(
+        id,
+        expect.objectContaining({
+          status: 'RESOLVED',
+          actionTaken: 'Đã kiểm tra thực tế, đạt yêu cầu',
+        }),
+      ),
+    );
+    expect(screen.getByText(/không xóa đánh giá cũ và không tự tăng điểm/)).toBeVisible();
+  });
+
+  it('shows staff the result without requiring them to update the workflow', async () => {
+    vi.spyOn(qualityOperations, 'ticket').mockResolvedValue(ticketDetail);
+    const assignees = vi.spyOn(qualityOperations, 'assignees');
+    show(`/quality/tickets/${id}`, { ...scope, role: 'QM_STAFF', departmentId });
+    expect(
+      await screen.findByText('Quản lý cập nhật tiến độ sau khi trao đổi với bộ phận phụ trách.'),
+    ).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Lưu xử lý' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Gửi bình luận' })).not.toBeInTheDocument();
+    expect(assignees).not.toHaveBeenCalled();
+  });
+
+  it('shows completed work read-only and reopens through a dedicated action', async () => {
+    const done: TicketDetail = {
+      ...ticketDetail,
+      ticket: {
+        ...ticketDetail.ticket,
+        status: 'RESOLVED',
+        version: 5,
+        actionTaken: 'Đã thông tắc và kiểm tra, nước thoát bình thường.',
+        resolvedAt: '2026-12-18T04:00:00Z',
+      },
+      allowedStatuses: ['IN_PROGRESS'],
+      canDismiss: false,
+      events: [
+        {
+          id: 'event-done',
+          actorId: id,
+          type: 'STATUS_CHANGED',
+          payload: { from: 'IN_PROGRESS', to: 'RESOLVED' },
+          createdAt: '2026-12-18T04:00:00Z',
+        },
+      ],
+      staffNames: { [id]: 'Quản lý kiểm thử' },
+    };
+    const progress: TicketDetail = {
+      ...done,
+      ticket: {
+        ...done.ticket,
+        status: 'IN_PROGRESS',
+        version: 6,
+        actionTaken: null,
+        resolvedAt: null,
+      },
+      allowedStatuses: ['RESOLVED'],
+    };
+    vi.spyOn(qualityOperations, 'ticket').mockResolvedValueOnce(done).mockResolvedValue(progress);
+    const patch = vi.spyOn(qualityOperations, 'patchTicket').mockResolvedValue(progress.ticket);
+    show(`/quality/tickets/${id}`);
+    expect(await screen.findByText(done.ticket.actionTaken!)).toBeInTheDocument();
+    expect(screen.getByText('Quản lý kiểm thử', { exact: true })).toBeInTheDocument();
+    expect(
+      screen.getByText('18/12/2026 11:00', { exact: true, selector: 'dd' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Trạng thái xử lý' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Lưu xử lý' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Bình luận')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Mở lại xử lý' }));
+    await waitFor(() =>
+      expect(patch).toHaveBeenCalledWith(id, { version: 5, status: 'IN_PROGRESS' }),
+    );
+    expect(await screen.findByRole('button', { name: 'Lưu xử lý' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Kết quả xử lý')).toHaveValue('');
+  });
+
+  it('keeps completed tickets read-only for assigned staff', async () => {
+    vi.spyOn(qualityOperations, 'ticket').mockResolvedValue({
+      ...ticketDetail,
+      ticket: { ...ticketDetail.ticket, status: 'RESOLVED', actionTaken: 'Đã khắc phục.' },
+      allowedStatuses: [],
+      canDismiss: false,
+    });
+    show(`/quality/tickets/${id}`, { ...scope, role: 'QM_STAFF', departmentId });
+    expect(await screen.findByText('Đã khắc phục.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Mở lại xử lý' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Lưu xử lý' })).not.toBeInTheDocument();
+  });
+
+  it('groups selected complaints across pages in one concrete ticket', async () => {
+    vi.spyOn(qualityApi, 'catalog').mockResolvedValue([
+      { ...roomAspect, active: true, critical: true },
+    ]);
+    vi.spyOn(qualityApi, 'departments').mockResolvedValue([
+      { id: departmentId, code: 'HOUSEKEEPING', name: 'Buồng phòng', active: true },
+    ]);
+    vi.spyOn(qualityApi, 'inbox').mockImplementation(async ({ page }) => ({
+      content: [
+        {
+          review: page ? { ...review, id: departmentId, text: 'Nhà tắm chưa sạch.' } : review,
+          aspects: [roomAspect],
+          ticketStatuses: [],
+        },
+      ],
+      totalElements: 16,
+      totalPages: 2,
+      size: 15,
+      page,
+      first: page === 0,
+      last: page === 1,
+    }));
+    vi.spyOn(qualityOperations, 'ticket').mockResolvedValue(ticketDetail);
+    vi.spyOn(qualityOperations, 'assignees').mockResolvedValue([]);
+    const create = vi.spyOn(qualityApi, 'createTicket').mockResolvedValue(ticketDetail.ticket);
+    show('/quality/create-ticket');
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(
+      await within(dialog).findByRole('button', { name: 'Kiểm tra vệ sinh nhà tắm' }),
+    );
+    expect(within(dialog).getByLabelText('Vấn đề cần xử lý')).toHaveValue(
+      'Kiểm tra vệ sinh nhà tắm',
+    );
+    expect(within(dialog).queryByLabelText('Đầu mối liên hệ (tùy chọn)')).not.toBeInTheDocument();
+    expect(within(dialog).queryByText(/^Bộ phận phụ trách:/)).not.toBeInTheDocument();
+    fireEvent.click(await within(dialog).findByRole('checkbox', { name: /Phòng còn bụi/ }));
+    fireEvent.click(within(dialog).getByTitle('Next Page'));
+    fireEvent.click(await within(dialog).findByRole('checkbox', { name: /Nhà tắm chưa sạch/ }));
+    await waitFor(() => expect(within(dialog).getByText(/Đã chọn 2\/50/)).toBeInTheDocument());
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Tạo ticket' }));
+    await waitFor(() =>
+      expect(create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: 'Kiểm tra vệ sinh nhà tắm',
+          aspectCode: roomAspect.code,
+          departmentId,
+          reviewIds: [id, departmentId],
+          slaDueAt: expect.any(String),
+        }),
+      ),
+    );
+    expect(create.mock.calls[0][0]).not.toHaveProperty('contactNote');
+    expect(await screen.findByRole('heading', { name: 'Xử lý ticket' })).toBeVisible();
+  });
+
+  it.each([16, 51])(
+    'selects complaints across pages with the 50-review limit (%i reviews)',
+    async (total) => {
+      const content = Array.from({ length: total }, (_, index) => ({
+        review: { ...review, id: `review-${index}`, text: `Phản ánh vệ sinh ${index}` },
+        aspects: [roomAspect],
+        ticketStatuses: [],
+      }));
+      vi.spyOn(qualityApi, 'catalog').mockResolvedValue([
+        { ...roomAspect, active: true, critical: true },
+      ]);
+      vi.spyOn(qualityApi, 'inbox').mockImplementation(async ({ page }) => ({
+        content: content.slice(page * 15, (page + 1) * 15),
+        totalElements: total,
+        totalPages: Math.ceil(total / 15),
+        size: 15,
+        page,
+        first: page === 0,
+        last: (page + 1) * 15 >= total,
+      }));
+      vi.spyOn(qualityOperations, 'ticket').mockResolvedValue(ticketDetail);
+      vi.spyOn(qualityOperations, 'assignees').mockResolvedValue([]);
+      const create = vi.spyOn(qualityApi, 'createTicket').mockResolvedValue(ticketDetail.ticket);
+      show('/quality/create-ticket');
+      const dialog = await screen.findByRole('dialog');
+      const all = await within(dialog).findByRole('checkbox', {
+        name: total > 50 ? 'Chọn tối đa 50 phản ánh' : 'Chọn tất cả phản ánh',
+      });
+      fireEvent.click(all);
+      const limit = Math.min(total, 50);
+      await waitFor(() =>
+        expect(within(dialog).getByText(new RegExp(`Đã chọn ${limit}/50`))).toBeInTheDocument(),
+      );
+      expect(all).toBeChecked();
+      fireEvent.click(within(dialog).getByRole('checkbox', { name: /Phản ánh vệ sinh 0/ }));
+      await waitFor(() => expect(all).toBePartiallyChecked());
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Bỏ chọn tất cả' }));
+      await waitFor(() => expect(within(dialog).getByText(/Đã chọn 0\/50/)).toBeInTheDocument());
+      expect(all).not.toBeChecked();
+      fireEvent.click(all);
+      await waitFor(() => expect(all).toBeChecked());
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Kiểm tra vệ sinh nhà tắm' }));
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Tạo ticket' }));
+      await waitFor(() => expect(create).toHaveBeenCalled());
+      const ids = create.mock.calls[0][0].reviewIds!;
+      expect(ids).toHaveLength(limit);
+      expect(new Set(ids).size).toBe(limit);
+      expect(ids).toContain(`review-${limit - 1}`);
+      expect(ids).not.toContain('review-50');
+      expect(await screen.findByRole('heading', { name: 'Xử lý ticket' })).toBeInTheDocument();
+    },
+  );
+
+  it('browses and searches related reviews without losing an unsaved handling result', async () => {
+    vi.spyOn(qualityOperations, 'ticket').mockResolvedValue({
+      ...ticketDetail,
+      ticket: { ...ticketDetail.ticket, status: 'IN_PROGRESS' },
+      allowedStatuses: ['RESOLVED'],
+      relatedReviews: [
+        { ...review, id: 'r1', roomNo: '301', text: 'Nhà tắm đọng nước.' },
+        { ...review, id: 'r2', roomNo: '302', text: 'Khăn còn bụi.' },
+        { ...review, id: 'r3', roomNo: '303', text: 'Thiết bị hỏng.' },
+      ],
+    });
+    show(`/quality/tickets/${id}`);
+    const panel = await screen.findByRole('region', { name: 'Review liên quan' });
+    expect(within(panel).getByText('Nhà tắm đọng nước.')).toBeInTheDocument();
+    expect(within(panel).queryByText('Khăn còn bụi.')).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Kết quả xử lý'), {
+      target: { value: 'Đang kiểm tra' },
+    });
+    fireEvent.click(within(panel).getByTitle('Next Page'));
+    expect(await within(panel).findByText('Khăn còn bụi.')).toBeInTheDocument();
+    fireEvent.change(within(panel).getByRole('textbox', { name: 'Tìm review liên quan' }), {
+      target: { value: 'thiet bi' },
+    });
+    expect(await within(panel).findByText('Thiết bị hỏng.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Kết quả xử lý')).toHaveValue('Đang kiểm tra');
+    fireEvent.change(within(panel).getByRole('textbox', { name: 'Tìm review liên quan' }), {
+      target: { value: 'không tồn tại' },
+    });
+    expect(await within(panel).findByText('Không tìm thấy review phù hợp.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Kết quả xử lý')).toHaveValue('Đang kiểm tra');
+  });
+
+  it('uses three board columns and requests completed tickets together', async () => {
+    const tickets = vi.spyOn(qualityOperations, 'tickets').mockResolvedValue({
+      content: [],
+      totalElements: 0,
+      totalPages: 0,
+      page: 0,
+      size: 12,
+      first: true,
+      last: true,
+    });
+    show('/quality/tickets');
+    expect(await screen.findByRole('heading', { name: 'Mới 0' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Đang xử lý 0' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Đã xử lý 0' })).toBeVisible();
+    expect(tickets).toHaveBeenCalledTimes(3);
+    expect(tickets.mock.calls.map(([filter]) => filter.status)).toEqual([
+      'OPEN',
+      'IN_PROGRESS',
+      'RESOLVED',
+    ]);
+  });
+
+  it('confirms label errors without inventing a handling result', async () => {
     const reason = 'Khách khen vệ sinh phòng tắm.';
     const closed = { ...ticketDetail.ticket, status: 'CLOSED' as const, dismissalReason: reason };
     vi.spyOn(qualityOperations, 'ticket')
@@ -208,16 +480,10 @@ describe('quality workspace', () => {
     const dismiss = vi.spyOn(qualityOperations, 'dismissTicket').mockResolvedValue(closed);
     show(`/quality/tickets/${id}`);
 
-    const suggestions = await screen.findByText('Gợi ý các bước xử lý');
-    expect(suggestions.parentElement).toHaveTextContent('Vệ sinh lại khu vực');
-    expect(screen.getByLabelText('Kết quả xử lý')).toHaveValue('');
-    fireEvent.click(suggestions);
-    fireEvent.click(screen.getByRole('button', { name: /Ghi đã thực hiện: Vệ sinh lại/ }));
-    expect(screen.getByLabelText('Kết quả xử lý')).toHaveValue(
-      'Đã vệ sinh lại khu vực khách phản ánh.',
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Đóng do nhãn sai' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Đóng do nhãn sai' });
+    expect(screen.queryByText('Gợi ý các bước xử lý')).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'Đóng do nhãn sai' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Đóng do nhãn sai')).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Xác nhận đóng' }));
     expect(await within(dialog).findByText('Nhập lý do xác nhận nhãn sai.')).toBeInTheDocument();
     expect(dismiss).not.toHaveBeenCalled();
@@ -514,7 +780,7 @@ describe('quality workspace', () => {
     expect((await screen.findByText(/Cần xác nhận/)).closest('.ant-tag')).toHaveClass(
       'qm-uncertain',
     );
-    expect(screen.getByText('Đang mở')).toBeVisible();
+    expect(screen.getByText('Mới')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: /Xem review/ }));
     expect(await screen.findByText('BK-001')).toBeVisible();
     expect(screen.getByText('Độ tin cậy 62%')).toBeVisible();

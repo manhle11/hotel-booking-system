@@ -1,6 +1,7 @@
 package com.hanbay.hotel.payment.dto.response;
 
 import com.hanbay.hotel.payment.domain.PaymentRefundStatus;
+import com.hanbay.hotel.payment.domain.RefundMethod;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
@@ -18,7 +19,8 @@ public record RefundRequestResponse(
         Instant refundedAt,
         String bankName,
         String accountHolderName,
-        String accountNumber) {
+        String accountNumber,
+        RefundMethod refundMethod) {
     public RefundRequestResponse(
             UUID refundId,
             String bookingCode,
@@ -41,6 +43,7 @@ public record RefundRequestResponse(
                 bankReference,
                 requestedAt,
                 refundedAt,
+                null,
                 null,
                 null,
                 null);

@@ -1,5 +1,8 @@
 # Cài đặt và vận hành module Quality
 
+Xem [luồng quản lý xử lý ticket](MANAGER-TICKET-WORKFLOW.md) để tạo ticket
+cho nhiều phản ánh cùng vấn đề, ghi nhận xử lý bên ngoài web và xác nhận kết quả.
+
 ## Khởi động với Docker Compose
 
 1. Chuẩn bị `.env` từ [mẫu biến môi trường](../../.env.example) theo [hướng dẫn PMS](../10-deployment-guide.md). Dùng database, tài khoản và dữ liệu kiểm thử riêng cho staging.

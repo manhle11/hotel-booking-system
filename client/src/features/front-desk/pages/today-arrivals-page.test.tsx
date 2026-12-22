@@ -4,11 +4,11 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { useArrivals } from '../api/front-desk-query';
+import { useArrivalOrders } from '../api/front-desk-query';
 import type { TodayArrival } from '../types/today-arrivals';
 import { TodayArrivalsPage } from './today-arrivals-page';
 
-vi.mock('../api/front-desk-query', () => ({ useArrivals: vi.fn() }));
+vi.mock('../api/front-desk-query', () => ({ useArrivalOrders: vi.fn() }));
 
 const refetch = vi.fn();
 vi.mock('../../authentication/providers/auth-context', () => ({
@@ -70,21 +70,37 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
-const queryResult = (overrides: Record<string, unknown> = {}) => ({
-  data: undefined,
-  error: null,
-  isSuccess: true,
-  isPlaceholderData: false,
-  isLoading: false,
-  isFetching: false,
-  isError: false,
-  refetch,
-  ...overrides,
-});
+function queryResult(overrides: Record<string, unknown> = {}) {
+  const data = overrides.data as { content: TodayArrival[] } | undefined;
+  return {
+    error: null,
+    isSuccess: true,
+    isPlaceholderData: false,
+    isLoading: false,
+    isFetching: false,
+    isError: false,
+    refetch,
+    ...overrides,
+    data: data
+      ? {
+          ...data,
+          content: data.content.map((room) => ({
+            key: `BOOKING:${room.bookingId}`,
+            orderCode: null,
+            contact: room.primaryGuest,
+            matchedBookingIds: [room.bookingId],
+            rooms: [room],
+            zone: room.zone ?? 'Asia/Ho_Chi_Minh',
+            serverNow: room.serverNow ?? '2026-08-19T05:00:00Z',
+          })),
+        }
+      : undefined,
+  };
+}
 
 describe('TodayArrivalsPage', () => {
   it('hiển thị danh sách arrivals và format dữ liệu vận hành', () => {
-    vi.mocked(useArrivals).mockReturnValue(
+    vi.mocked(useArrivalOrders).mockReturnValue(
       queryResult({
         data: {
           content: [arrival],
@@ -104,18 +120,19 @@ describe('TodayArrivalsPage', () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByText('HAN-20260819-001')).not.toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Mở tất cả' }));
+    expect(screen.getAllByText('HAN-20260819-001').length).toBeGreaterThan(0);
     expect(screen.getByText('Nguyễn Văn A')).not.toBeNull();
-    expect(screen.getByText('Deluxe')).not.toBeNull();
+    expect(screen.getAllByText('Deluxe').length).toBeGreaterThan(0);
     expect(screen.getByText('Nhận: 19/08/2026')).not.toBeNull();
     expect(screen.getByText('Trả: 21/08/2026')).not.toBeNull();
     expect(screen.getByText('2 người lớn · 1 trẻ em')).not.toBeNull();
     expect(screen.getByText('Chờ khách đến')).not.toBeNull();
-    expect(useArrivals).toHaveBeenCalledWith({ page: 0, size: 20 }, 'waiting');
+    expect(useArrivalOrders).toHaveBeenCalledWith({ page: 0, size: 20 }, 'waiting');
   });
 
   it('chuyển page UI một-based thành page API zero-based', () => {
-    vi.mocked(useArrivals).mockReturnValue(
+    vi.mocked(useArrivalOrders).mockReturnValue(
       queryResult({
         data: {
           content: [arrival],
@@ -138,11 +155,11 @@ describe('TodayArrivalsPage', () => {
     expect(nextButton).not.toBeNull();
     fireEvent.click(nextButton!);
 
-    expect(useArrivals).toHaveBeenLastCalledWith({ page: 1, size: 20 }, 'waiting');
+    expect(useArrivalOrders).toHaveBeenLastCalledWith({ page: 1, size: 20 }, 'waiting');
   });
 
   it('tự chuyển về trang còn dữ liệu khi trang hiện tại rỗng', () => {
-    vi.mocked(useArrivals).mockImplementation(
+    vi.mocked(useArrivalOrders).mockImplementation(
       ({ page }) =>
         queryResult({
           data:
@@ -177,12 +194,13 @@ describe('TodayArrivalsPage', () => {
     fireEvent.click(nextButton!);
 
     expect(screen.queryByText('Không có booking trong nhóm này')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Mở tất cả' }));
     expect(document.querySelector('.ant-table-wrapper')).not.toBeNull();
-    expect(useArrivals).toHaveBeenLastCalledWith({ page: 0, size: 20 }, 'waiting');
+    expect(useArrivalOrders).toHaveBeenLastCalledWith({ page: 0, size: 20 }, 'waiting');
   });
 
   it('mở nhận phòng với đúng mã booking', () => {
-    vi.mocked(useArrivals).mockReturnValue(
+    vi.mocked(useArrivalOrders).mockReturnValue(
       queryResult({
         data: {
           content: [arrival],
@@ -200,13 +218,14 @@ describe('TodayArrivalsPage', () => {
         <TodayArrivalsPage />
       </MemoryRouter>,
     );
+    fireEvent.click(screen.getByRole('button', { name: 'Mở tất cả' }));
     expect(screen.getByRole('link', { name: 'Nhận phòng' }).getAttribute('href')).toBe(
       '/front-desk/check-in?bookingCode=HAN-20260819-001',
     );
   });
 
   it('chuyển sang danh sách quá giờ và chỉ mở tra cứu booking', () => {
-    vi.mocked(useArrivals).mockReturnValue(
+    vi.mocked(useArrivalOrders).mockReturnValue(
       queryResult({
         data: {
           content: [arrival],
@@ -225,13 +244,14 @@ describe('TodayArrivalsPage', () => {
       </MemoryRouter>,
     );
     fireEvent.click(screen.getByRole('tab', { name: 'Cần xử lý' }));
-    expect(useArrivals).toHaveBeenLastCalledWith({ page: 0, size: 20 }, 'action');
+    expect(useArrivalOrders).toHaveBeenLastCalledWith({ page: 0, size: 20 }, 'action');
     expect(screen.getByRole('combobox', { name: 'Lý do cần xử lý' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Mở tất cả' }));
     expect(screen.getByRole('button', { name: 'Xử lý khách' })).toBeTruthy();
   });
 
   it('hiển thị cảnh báo khi booking thiếu khách chính', () => {
-    vi.mocked(useArrivals).mockReturnValue(
+    vi.mocked(useArrivalOrders).mockReturnValue(
       queryResult({
         data: {
           content: [{ ...arrival, primaryGuest: null }],
@@ -251,11 +271,12 @@ describe('TodayArrivalsPage', () => {
       </MemoryRouter>,
     );
 
+    fireEvent.click(screen.getByRole('button', { name: 'Mở tất cả' }));
     expect(screen.getByText('Thiếu thông tin khách')).not.toBeNull();
   });
 
   it('lọc lịch sử theo ngày xử lý, đặt lại phân trang và giữ bộ lọc khi đổi tab', () => {
-    vi.mocked(useArrivals).mockImplementation(
+    vi.mocked(useArrivalOrders).mockImplementation(
       ({ page }) =>
         queryResult({
           data: {
@@ -283,6 +304,7 @@ describe('TodayArrivalsPage', () => {
         <TodayArrivalsPage />
       </MemoryRouter>,
     );
+    fireEvent.click(screen.getByRole('button', { name: 'Mở tất cả' }));
     expect(screen.queryByPlaceholderText('Từ ngày xử lý')).toBeNull();
     fireEvent.click(screen.getByRole('tab', { name: 'Đã xử lý' }));
     expect(screen.getByPlaceholderText('Từ ngày xử lý').getAttribute('value')).toBe('18/11/2026');
@@ -290,9 +312,9 @@ describe('TodayArrivalsPage', () => {
     expect(screen.getByText('13/11/2026 06:30')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Xem kết quả' })).toBeTruthy();
     fireEvent.click(document.querySelector<HTMLButtonElement>('.ant-pagination-next button')!);
-    expect(useArrivals).toHaveBeenLastCalledWith({ page: 1, size: 20 }, 'resolved');
+    expect(useArrivalOrders).toHaveBeenLastCalledWith({ page: 1, size: 20 }, 'resolved');
     fireEvent.click(screen.getByRole('button', { name: '7 ngày qua' }));
-    expect(useArrivals).toHaveBeenLastCalledWith(
+    expect(useArrivalOrders).toHaveBeenLastCalledWith(
       {
         page: 0,
         size: 20,
@@ -302,7 +324,7 @@ describe('TodayArrivalsPage', () => {
       'resolved',
     );
     fireEvent.click(screen.getByRole('button', { name: 'Hôm qua' }));
-    expect(useArrivals).toHaveBeenLastCalledWith(
+    expect(useArrivalOrders).toHaveBeenLastCalledWith(
       {
         page: 0,
         size: 20,
@@ -312,7 +334,7 @@ describe('TodayArrivalsPage', () => {
       'resolved',
     );
     fireEvent.click(screen.getByRole('button', { name: 'Tháng này' }));
-    expect(useArrivals).toHaveBeenLastCalledWith(
+    expect(useArrivalOrders).toHaveBeenLastCalledWith(
       {
         page: 0,
         size: 20,
@@ -322,9 +344,9 @@ describe('TodayArrivalsPage', () => {
       'resolved',
     );
     fireEvent.click(screen.getByRole('tab', { name: 'Cần xử lý' }));
-    expect(useArrivals).toHaveBeenLastCalledWith({ page: 0, size: 20 }, 'action');
+    expect(useArrivalOrders).toHaveBeenLastCalledWith({ page: 0, size: 20 }, 'action');
     fireEvent.click(screen.getByRole('tab', { name: 'Đã xử lý' }));
-    expect(useArrivals).toHaveBeenLastCalledWith(
+    expect(useArrivalOrders).toHaveBeenLastCalledWith(
       {
         page: 0,
         size: 20,
@@ -334,7 +356,7 @@ describe('TodayArrivalsPage', () => {
       'resolved',
     );
     fireEvent.click(screen.getByRole('button', { name: 'Hôm nay' }));
-    expect(useArrivals).toHaveBeenLastCalledWith(
+    expect(useArrivalOrders).toHaveBeenLastCalledWith(
       {
         page: 0,
         size: 20,
@@ -346,7 +368,7 @@ describe('TodayArrivalsPage', () => {
   });
 
   it('hiển thị empty state và cho phép làm mới', () => {
-    vi.mocked(useArrivals).mockReturnValue(
+    vi.mocked(useArrivalOrders).mockReturnValue(
       queryResult({
         data: {
           content: [],
@@ -372,7 +394,7 @@ describe('TodayArrivalsPage', () => {
   });
 
   it('hiển thị lỗi và retry request', () => {
-    vi.mocked(useArrivals).mockReturnValue(
+    vi.mocked(useArrivalOrders).mockReturnValue(
       queryResult({ isError: true, error: new Error('Máy chủ không phản hồi') }) as never,
     );
 
@@ -389,7 +411,7 @@ describe('TodayArrivalsPage', () => {
   });
 
   it('hiển thị loading state mà không hiện empty state', () => {
-    vi.mocked(useArrivals).mockReturnValue(queryResult({ isLoading: true }) as never);
+    vi.mocked(useArrivalOrders).mockReturnValue(queryResult({ isLoading: true }) as never);
 
     render(
       <MemoryRouter>
@@ -398,6 +420,6 @@ describe('TodayArrivalsPage', () => {
     );
 
     expect(screen.queryByText('Không có booking trong nhóm này')).toBeNull();
-    expect(document.querySelector('.ant-table-wrapper')).not.toBeNull();
+    expect(document.querySelector('.ant-spin')).not.toBeNull();
   });
 });

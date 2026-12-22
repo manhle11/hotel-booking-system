@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { apiClient } from '../../../lib/axios';
-import { getTodayArrivals, getArrivalWork } from './front-desk-api';
+import { getTodayArrivals, getArrivalWork, getArrivalOrders } from './front-desk-api';
 
 vi.mock('../../../lib/axios', () => ({
   apiClient: { get: vi.fn() },
@@ -74,6 +74,24 @@ describe('getTodayArrivals', () => {
         resolvedFrom: '2026-10-01',
         resolvedTo: '2026-10-31',
       },
+    });
+  });
+  it('requests whole orders with server-side group, reason and pagination', async () => {
+    const page = {
+      content: [],
+      page: 2,
+      size: 20,
+      totalElements: 0,
+      totalPages: 0,
+      first: false,
+      last: true,
+    };
+    vi.mocked(apiClient.get).mockResolvedValue({ data: { data: page } });
+    await expect(
+      getArrivalOrders({ page: 2, size: 20, reason: 'PAST_ETA' }, 'ACTION_REQUIRED'),
+    ).resolves.toBe(page);
+    expect(apiClient.get).toHaveBeenCalledWith('/front-desk/arrivals/work/orders', {
+      params: { page: 2, size: 20, reason: 'PAST_ETA', group: 'ACTION_REQUIRED' },
     });
   });
 });

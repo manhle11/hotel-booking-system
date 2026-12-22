@@ -20,6 +20,13 @@ export function useTableSorting<T extends object>(onSort: () => void) {
     sort: selection
       ? `${selection.key},${selection.order === 'ascend' ? 'asc' : 'desc'}`
       : undefined,
+    setSort: (value?: string) => {
+      const [key, direction] = value?.split(',') ?? [];
+      setSelection(
+        key && direction ? { key, order: direction === 'asc' ? 'ascend' : 'descend' } : undefined,
+      );
+      onSort();
+    },
     column: (key: string) => ({
       key,
       sorter: true,

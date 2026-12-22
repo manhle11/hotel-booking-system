@@ -2175,6 +2175,87 @@ class ArrivalHandlingIntegrationTest {
         for (String c : codes) assertThat(service.preview(c).holdUntil()).isNull();
     }
 
+    @Test
+    void orderWorkPaginatesWholeOrdersAndRetainsRoomsOutsideTheHistoryFilter() {
+        var firstCodes = confirmedGroup(4);
+        var secondCodes = confirmedGroup(2);
+        var day = LocalDate.of(2090, 6, 19);
+        var at = day.atTime(10, 0).atZone(ZoneId.of("Asia/Ho_Chi_Minh")).toInstant();
+        var legacy = resolvedBooking(BookingStatus.CANCELLED, at);
+        tx.executeWithoutResult(ignored -> {
+            var actor = users.findById(staffId).orElseThrow();
+            bookings.findByBookingCode(firstCodes[0]).orElseThrow().cancel(actor, "Fixture", at.plusSeconds(120));
+            bookings.findByBookingCode(firstCodes[1]).orElseThrow().cancel(actor, "Fixture", at.plusSeconds(90));
+            bookings.findByBookingCode(secondCodes[0]).orElseThrow().cancel(actor, "Fixture", at.plusSeconds(60));
+        });
+        var first = arrivalWork.listOrders(ArrivalProgress.Group.RESOLVED, null, day, day, 0, 1);
+        assertThat(first.totalElements()).isEqualTo(3);
+        assertThat(first.totalPages()).isEqualTo(3);
+        assertThat(first.content()).hasSize(1);
+        var group = first.content().get(0);
+        assertThat(group.rooms()).extracting(r -> r.bookingCode()).containsExactly(firstCodes);
+        assertThat(group.matchedBookingIds()).hasSize(2);
+        assertThat(group.rooms().stream().filter(r -> group.matchedBookingIds().contains(r.bookingId())))
+                .allSatisfy(r -> assertThat(r.bookingStatus()).isEqualTo(BookingStatus.CANCELLED));
+        assertThat(group.rooms().stream().filter(r -> !group.matchedBookingIds().contains(r.bookingId())))
+                .allSatisfy(r -> assertThat(r.bookingStatus()).isEqualTo(BookingStatus.CONFIRMED));
+        assertThat(group.contact().fullName()).isEqualTo("Khách đoàn");
+        var second = arrivalWork.listOrders(ArrivalProgress.Group.RESOLVED, null, day, day, 1, 1);
+        assertThat(second.content().get(0).rooms())
+                .extracting(r -> r.bookingCode())
+                .containsExactly(secondCodes);
+        assertThat(second.content().get(0).matchedBookingIds()).hasSize(1);
+        assertThat(second.content().get(0).key()).isNotEqualTo(group.key());
+        var third = arrivalWork.listOrders(ArrivalProgress.Group.RESOLVED, null, day, day, 2, 1);
+        assertThat(third.content().get(0).orderCode()).isNull();
+        assertThat(third.content().get(0).rooms())
+                .extracting(r -> r.bookingCode())
+                .containsExactly(legacy);
+        assertThat(arrivalWork
+                        .listOrders(ArrivalProgress.Group.RESOLVED, null, day, day, 3, 1)
+                        .content())
+                .isEmpty();
+        assertThat(arrivalWork
+                        .listOrders(ArrivalProgress.Group.RESOLVED, null, day.plusDays(1), day.plusDays(1), 0, 20)
+                        .content())
+                .isEmpty();
+    }
+
+    @Test
+    void orderWorkReasonFilterCountsMatchingRoomsWithoutHidingOtherRooms() {
+        var codes = confirmedGroup(3);
+        service.estimate(codes[0], new ArrivalHandlingRequest.Estimate(CUTOFF.plusSeconds(60), "Một phòng đến muộn"));
+        com.hanbay.hotel.frontdesk.dto.response.ArrivalOrderWorkItem found = null;
+        for (int page = 0; ; page++) {
+            var result = arrivalWork.listOrders(
+                    ArrivalProgress.Group.ACTION_REQUIRED,
+                    ArrivalProgress.Reason.ETA_AFTER_DEADLINE,
+                    null,
+                    null,
+                    page,
+                    100);
+            found = result.content().stream()
+                    .filter(g ->
+                            g.rooms().stream().anyMatch(r -> r.bookingCode().equals(codes[0])))
+                    .findFirst()
+                    .orElse(null);
+            if (found != null || result.last()) break;
+        }
+        assertThat(found).isNotNull();
+        assertThat(found.rooms()).extracting(r -> r.bookingCode()).containsExactly(codes);
+        assertThat(found.matchedBookingIds()).hasSize(1);
+        assertThat(found.rooms().stream()
+                        .filter(r -> r.bookingCode().equals(codes[1]))
+                        .findFirst()
+                        .orElseThrow()
+                        .progress()
+                        .expectedAt())
+                .isNull();
+        assertThat(found.rooms()).allSatisfy(r -> assertThat(r.bookingStatus()).isEqualTo(BookingStatus.CONFIRMED));
+        assertThatThrownBy(() -> arrivalWork.listOrders(ArrivalProgress.Group.WAITING, null, ARRIVAL, ARRIVAL, 0, 20))
+                .isInstanceOf(com.hanbay.hotel.common.exception.RequestValidationException.class);
+    }
+
     private boolean workContains(ArrivalProgress.Group group, ArrivalProgress.Reason reason) {
         return arrivalWork.list(group, reason, 0, 100).content().stream()
                 .anyMatch(b -> b.bookingCode().equals(code));
